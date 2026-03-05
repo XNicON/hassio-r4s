@@ -99,6 +99,7 @@ class Ready4SkyDevice:
         self._recent_command_ts: dict[str, float] = {}
         self._offline_streak = 0
         self._cold_mode = False
+        self._persist_use_backlight_callback: Callable[[bool], object] | None = None
         self.initCallbacks()
 
     @property
@@ -107,6 +108,20 @@ class Ready4SkyDevice:
 
     def set_state_callback(self, callback: Callable[[dict], None]) -> None:
         self._state_callback = callback
+
+    def set_use_backlight_persist_callback(self, callback: Callable[[bool], object]) -> None:
+        self._persist_use_backlight_callback = callback
+
+    async def _persist_use_backlight(self, value: bool) -> None:
+        callback = self._persist_use_backlight_callback
+        if callback is None:
+            return
+        try:
+            result = callback(bool(value))
+            if asyncio.iscoroutine(result):
+                await result
+        except Exception as ex:
+            _LOGGER.debug("Persist use_backlight failed for %s: %s", self._mac, ex)
 
     def export_state(self) -> dict:
         return {
@@ -144,6 +159,12 @@ class Ready4SkyDevice:
     def _push_state_update(self):
         if self._state_callback is not None:
             self._state_callback(self.export_state())
+
+    def _recommended_disconnect_delay(self) -> int:
+        # Keep active programs connected for push telemetry and fast commands.
+        # Idle devices should release single BLE radio earlier to avoid starvation
+        # of peer devices in multi-device setups.
+        return 300 if self.is_active else 45
 
     async def _has_user_waiting(self) -> bool:
         async with self._user_waiting_lock:
@@ -327,6 +348,12 @@ class Ready4SkyDevice:
         if self._auth is False:
             raise Exception('error auth')
 
+        # Re-apply persisted standby backlight preference when device reconnects.
+        try:
+            await self.sendUseBackLight(conn)
+        except Exception as ex:
+            _LOGGER.debug("sendUseBackLight after auth failed for %s: %s", self._mac, ex)
+
         return True
 
     def responseAuth(self, arrayHex):
@@ -444,7 +471,7 @@ class Ready4SkyDevice:
         self._time_upd = time.strftime("%H:%M")
         self._last_push_ts = time.monotonic()
         # Reflect real device mode immediately in disconnect policy.
-        self._conn.set_disconnect_delay(300)
+        self._conn.set_disconnect_delay(self._recommended_disconnect_delay())
         self._push_state_update()
 
     async def sendConfEnableSound(self, conn, on: bool):
@@ -470,6 +497,7 @@ class Ready4SkyDevice:
         if self._is_duplicate_command(f"backlight:{int(on)}"):
             return True
         self._use_backlight = bool(on)
+        await self._persist_use_backlight(self._use_backlight)
         self._push_state_update()
 
         async with self._user_operation():
@@ -734,6 +762,8 @@ class Ready4SkyDevice:
         return False
 
     async def update(self, now, **kwargs) -> bool:
+        force_connect = bool(kwargs.get("force_connect", False))
+        update_source = str(kwargs.get("source", "poll"))
         if self._op_lock.locked() or await self._has_user_waiting():
             _LOGGER.debug("Poll skipped for %s: user operation in progress", self._mac)
             return True
@@ -741,18 +771,27 @@ class Ready4SkyDevice:
         visible_now = self._conn._get_ble_device() is not None
         if not visible_now:
             self._offline_streak += 1
-            if self._offline_streak >= 3 and not self.is_active:
+            if self._offline_streak >= 3:
                 self._cold_mode = True
                 if self._available:
                     self._available = False
                     self._push_state_update()
-                _LOGGER.debug("Poll cold-mode skip for %s: offline streak=%s", self._mac, self._offline_streak)
+                _LOGGER.debug(
+                    "Poll cold-mode skip for %s: offline streak=%s (status=%s)",
+                    self._mac,
+                    self._offline_streak,
+                    self._status,
+                )
                 return True
         else:
             self._offline_streak = 0
             self._cold_mode = False
 
-        if time.monotonic() - self._last_push_ts < 1.5 and not self._is_in_global_command_window():
+        if (
+            not force_connect
+            and time.monotonic() - self._last_push_ts < 1.5
+            and not self._is_in_global_command_window()
+        ):
             _LOGGER.debug("Poll skipped for %s: recent push-notification update", self._mac)
             return True
 
@@ -760,11 +799,11 @@ class Ready4SkyDevice:
         poll_started = time.monotonic()
         try:
             # Poll must not block user commands on connect phase.
-            conn = await self._conn.acquire_session(blocking=False)
+            conn = await self._conn.acquire_session(blocking=force_connect is True)
             session_acquired = True
             async with self._op_lock:
                 # Keep active devices connected; idle ones may disconnect by delay timer.
-                self._conn.set_disconnect_delay(300)
+                self._conn.set_disconnect_delay(self._recommended_disconnect_delay())
                 status_ok = await self.sendStatus(conn)
                 if status_ok:
                     # Give priority to user command burst; keep poll short.
@@ -783,18 +822,25 @@ class Ready4SkyDevice:
                         self._last_stat_ts = now_ts
                     self._update_counter += 1
                     self._available = True
-                    self._conn.set_disconnect_delay(300)
+                    self._conn.set_disconnect_delay(self._recommended_disconnect_delay())
                     _LOGGER.debug(
-                        "Poll success for %s in %.3fs (active=%s, counter=%s)",
+                        "Poll success for %s in %.3fs (active=%s, counter=%s, source=%s, force=%s)",
                         self._mac,
                         time.monotonic() - poll_started,
                         self.is_active,
                         self._update_counter,
+                        update_source,
+                        force_connect,
                     )
                     return True
         except BusyConnectionError:
             # Another device is in connect/transaction phase; skip this poll cycle.
-            _LOGGER.debug("Poll skipped for %s: BLE connect slot busy/backoff", self._mac)
+            _LOGGER.debug(
+                "Poll skipped for %s: BLE connect slot busy/backoff (source=%s, force=%s)",
+                self._mac,
+                update_source,
+                force_connect,
+            )
             return True
         except BleakError as ex:
             self._available = False

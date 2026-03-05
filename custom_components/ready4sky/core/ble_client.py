@@ -194,8 +194,21 @@ class BLEReady4SkyClient:
     def _seconds_until_next_attempt(self) -> int:
         return max(0, int(self._next_connect_ts - time.monotonic()))
 
-    def _schedule_backoff(self):
-        self._backoff_seconds = 5 if self._backoff_seconds == 0 else min(self._backoff_seconds * 2, self._max_backoff_seconds)
+    def _schedule_backoff(self, visible_hint: bool | None = None):
+        # Adaptive backoff profile:
+        # - visible device in BLE cache: retry quickly;
+        # - not visible (likely powered off/out of range): retry slower.
+        if visible_hint is True:
+            base = 2
+            max_backoff = 10
+        elif visible_hint is False:
+            base = 8
+            max_backoff = 120
+        else:
+            base = 5
+            max_backoff = self._max_backoff_seconds
+
+        self._backoff_seconds = base if self._backoff_seconds == 0 else min(self._backoff_seconds * 2, max_backoff)
         self._next_connect_ts = time.monotonic() + self._backoff_seconds
         _LOGGER.debug(
             "BLE reconnect backoff for %s set to %ss",
@@ -394,7 +407,7 @@ class BLEReady4SkyClient:
                 _LOGGER.warning("No BLE connection slots available for %s: %s", self._mac, ex)
                 self._available = False
                 self._record_connect_failure()
-                self._schedule_backoff()
+                self._schedule_backoff(visible_hint=self._get_ble_device() is not None)
                 raise
             except BusyConnectionError:
                 raise
@@ -402,14 +415,14 @@ class BLEReady4SkyClient:
                 self._available = False
                 _LOGGER.debug("Device %s is not available for connection yet: %s", self._mac, ex)
                 self._record_connect_failure()
-                self._schedule_backoff()
+                self._schedule_backoff(visible_hint=self._get_ble_device() is not None)
                 await self.disconnect()
                 raise
             except Exception as ex:
                 _LOGGER.error('Unable to connect')
                 _LOGGER.exception(ex)
                 self._record_connect_failure()
-                self._schedule_backoff()
+                self._schedule_backoff(visible_hint=self._get_ble_device() is not None)
                 await self.disconnect()
                 raise ex
 

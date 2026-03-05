@@ -36,9 +36,23 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     name = config.get(CONF_NAME) or config_entry.title
     password = config.get(CONF_PASSWORD) or secrets.token_hex(8)
     scan_interval = DEFAULT_SCAN_INTERVAL
-    backlight = config.get(CONF_USE_BACKLIGHT, DEFAULT_USE_BACKLIGHT)
+    backlight = config_entry.options.get(
+        CONF_USE_BACKLIGHT,
+        config.get(CONF_USE_BACKLIGHT, DEFAULT_USE_BACKLIGHT),
+    )
 
     kettler = Ready4SkyDevice(hass, mac, password, backlight, name)
+
+    async def _async_persist_use_backlight(value: bool) -> None:
+        current = config_entry.options.get(CONF_USE_BACKLIGHT)
+        value = bool(value)
+        if current is value:
+            return
+        new_options = dict(config_entry.options)
+        new_options[CONF_USE_BACKLIGHT] = value
+        hass.config_entries.async_update_entry(config_entry, options=new_options)
+
+    kettler.set_use_backlight_persist_callback(_async_persist_use_backlight)
     await kettler.setNameAndType()
 
     first_connect_ok = False

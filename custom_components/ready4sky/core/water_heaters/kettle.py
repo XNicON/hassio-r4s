@@ -26,7 +26,7 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
 
         self._attr_translation_key = 'r4s'
         self._attr_unique_id = self._build_unique_id("water_heater", self.entity_description.key)
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+        self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
         self._attr_precision = PRECISION_WHOLE
         self._attr_min_temp = CONF_MIN_TEMP
         self._attr_max_temp = CONF_MAX_TEMP
@@ -38,11 +38,11 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
         )
 
     @property
-    def current_temperature(self):
+    def native_current_temperature(self):
         return self.coordinator.data.get("current_temperature")
 
     @property
-    def target_temperature(self):
+    def native_target_temperature(self):
         return self.coordinator.data.get("target_temperature", CONF_MIN_TEMP)
 
     @property
@@ -68,13 +68,13 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
             await self._device.modeOn()
         elif operation_mode == STATE_KEEP_WARM:
             self._optimistic_update(status=STATUS_ON, mode=MODE_KEEP_WARM)
-            await self._device.modeOn(MODE_KEEP_WARM, self.target_temperature)
+            await self._device.modeOn(MODE_KEEP_WARM, self.native_target_temperature)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         new_target_temperature = int(kwargs.get(ATTR_TEMPERATURE))
         self._optimistic_update(target_temperature=new_target_temperature)
 
-        if (new_target_temperature - self.target_temperature) == 1:
+        if (new_target_temperature - self.native_target_temperature) == 1:
             await self.async_set_operation_mode(STATE_KEEP_WARM)
             return
 

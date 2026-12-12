@@ -34,7 +34,7 @@ class Ready4SkyCooker(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
 
         self._attr_translation_key = 'r4s'
         self._attr_unique_id = self._build_unique_id("water_heater", self.entity_description.key)
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+        self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
         self._attr_min_temp = 30
         self._attr_max_temp = 180
         self._attr_operation_list = OPERATIONS_LIST
@@ -45,11 +45,11 @@ class Ready4SkyCooker(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
         )
 
     @property
-    def target_temperature(self):
+    def native_target_temperature(self):
         return self.coordinator.data.get("target_temperature", 30)
 
     @property
-    def current_temperature(self):
+    def native_current_temperature(self):
         return self.coordinator.data.get("current_temperature")
 
     @property

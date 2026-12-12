@@ -53,13 +53,13 @@ class Ready4SkyDevice:
     _DUPLICATE_COMMAND_WINDOW_SEC = 0.8
     _QUEUED_DUPLICATE_COMMAND_WINDOW_SEC = 8.0
 
-    def __init__(self, hass, addr, key, backlight, name=None):
+    def __init__(self, hass, addr, key, name=None):
         self.hass = hass
         self._type = None
         self._name = name
         self._mac = addr
         self._key = key
-        self._use_backlight = backlight
+        self._use_backlight = None
         self._tgtemp = CONF_MIN_TEMP
         self._temp = None
         self._Watts = 0
@@ -99,7 +99,6 @@ class Ready4SkyDevice:
         self._recent_command_ts: dict[str, float] = {}
         self._offline_streak = 0
         self._cold_mode = False
-        self._persist_use_backlight_callback: Callable[[bool], object] | None = None
         self.initCallbacks()
 
     @property
@@ -108,20 +107,6 @@ class Ready4SkyDevice:
 
     def set_state_callback(self, callback: Callable[[dict], None]) -> None:
         self._state_callback = callback
-
-    def set_use_backlight_persist_callback(self, callback: Callable[[bool], object]) -> None:
-        self._persist_use_backlight_callback = callback
-
-    async def _persist_use_backlight(self, value: bool) -> None:
-        callback = self._persist_use_backlight_callback
-        if callback is None:
-            return
-        try:
-            result = callback(bool(value))
-            if asyncio.iscoroutine(result):
-                await result
-        except Exception as ex:
-            _LOGGER.debug("Persist use_backlight failed for %s: %s", self._mac, ex)
 
     def export_state(self) -> dict:
         return {
@@ -348,11 +333,11 @@ class Ready4SkyDevice:
         if self._auth is False:
             raise Exception('error auth')
 
-        # Re-apply persisted standby backlight preference when device reconnects.
-        try:
-            await self.sendUseBackLight(conn)
-        except Exception as ex:
-            _LOGGER.debug("sendUseBackLight after auth failed for %s: %s", self._mac, ex)
+        if self._use_backlight is not None:
+            try:
+                await self.sendUseBackLight(conn)
+            except Exception as ex:
+                _LOGGER.debug("Unable to restore backlight for %s: %s", self._mac, ex)
 
         return True
 
@@ -497,7 +482,6 @@ class Ready4SkyDevice:
         if self._is_duplicate_command(f"backlight:{int(on)}"):
             return True
         self._use_backlight = bool(on)
-        await self._persist_use_backlight(self._use_backlight)
         self._push_state_update()
 
         async with self._user_operation():
@@ -863,16 +847,14 @@ class Ready4SkyDevice:
         initialized = False
         async with self._op_lock:
             async with self._conn as conn:
-                if await self.sendUseBackLight(conn):
-                    if await self.sendGetVersion(conn):
-                        status_ok = await self.sendSyncDateTime(conn) and await self.sendStatus(conn)
-                        if status_ok:
-                            self._update_counter += 1
-                            self._available = True
-                            # Keep first connect short; statistics will be fetched by regular poll.
-                            self._last_stat_ts = 0.0
-                            self._push_state_update()
-                            initialized = True
+                if await self.sendGetVersion(conn):
+                    status_ok = await self.sendSyncDateTime(conn) and await self.sendStatus(conn)
+                    if status_ok:
+                        self._update_counter += 1
+                        self._available = True
+                        self._last_stat_ts = 0.0
+                        self._push_state_update()
+                        initialized = True
 
         if initialized:
             # Release radio immediately after startup init so next device can init

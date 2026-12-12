@@ -1,5 +1,7 @@
 """Configuration flow for Ready4Sky Bluetooth devices."""
 
+import asyncio
+import logging
 import secrets
 
 from homeassistant import config_entries
@@ -12,8 +14,11 @@ from homeassistant.helpers.translation import async_get_translations
 import voluptuous as vol
 from voluptuous import In, Required, Schema
 
-from .core.const import CONF_USE_BACKLIGHT, DEFAULT_SCAN_INTERVAL, DEFAULT_USE_BACKLIGHT, DOMAIN
+from .core.const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .core.device import Ready4SkyDevice
 from .core.r4sconst import SUPPORTED_DEVICES
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -30,6 +35,7 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._ble_devices: dict[str, str] = {}
         self._selected_address: str | None = None
         self._selected_name: str | None = None
+        self._pairing_key = secrets.token_hex(8)
 
     @callback
     def _configured_macs(self) -> set[str]:
@@ -63,14 +69,37 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Confirm an automatically discovered device."""
         assert self._selected_address is not None
         assert self._selected_name is not None
+        errors = {}
         if user_input is not None:
-            return await self._async_create_device_entry(self._selected_address, self._selected_name)
+            device = Ready4SkyDevice(
+                hass=self.hass,
+                addr=self._selected_address.upper(),
+                key=self._pairing_key,
+                name=self._selected_name
+            )
+            try:
+                async with asyncio.timeout(45):
+                    await device.setNameAndType()
+                    async with device._conn:
+                        pass
+            except Exception:
+                _LOGGER.debug(
+                    "Pairing failed for %s",
+                    self._selected_address,
+                    exc_info=True
+                )
+                errors["base"] = "cannot_pair"
+            else:
+                return await self._async_create_device_entry(self._selected_address, self._selected_name)
+            finally:
+                await device.disconnect()
         return self.async_show_form(
             step_id="bluetooth_confirm",
             description_placeholders={
                 "name": self._selected_name,
                 "address": format_mac(self._selected_address)
-            }
+            },
+            errors=errors
         )
 
     async def async_step_user(self, user_input=None):
@@ -145,11 +174,10 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             title=name,
             data={
                 CONF_MAC: format_mac(address),
-                CONF_PASSWORD: secrets.token_hex(8),
+                CONF_PASSWORD: self._pairing_key,
                 CONF_NAME: name
             },
             options={
-                CONF_USE_BACKLIGHT: DEFAULT_USE_BACKLIGHT,
                 CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL
             }
         )
@@ -160,18 +188,11 @@ class Ready4SkyOptionsFlow(config_entries.OptionsFlowWithReload):
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:
-            return self.async_create_entry(
-                title="",
-                data={**self.config_entry.options, **user_input}
-            )
+            return self.async_create_entry(title="", data=user_input)
         options = self.config_entry.options
         return self.async_show_form(
             step_id="init",
             data_schema=Schema({
-                vol.Required(
-                    CONF_USE_BACKLIGHT,
-                    default=options.get(CONF_USE_BACKLIGHT, DEFAULT_USE_BACKLIGHT)
-                ): bool,
                 vol.Required(
                     CONF_SCAN_INTERVAL,
                     default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)

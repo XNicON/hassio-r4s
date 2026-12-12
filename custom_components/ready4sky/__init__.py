@@ -10,7 +10,7 @@ from homeassistant.const import CONF_MAC, CONF_NAME, CONF_PASSWORD, CONF_SCAN_IN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
-from .core.const import CONF_USE_BACKLIGHT, DEFAULT_SCAN_INTERVAL, DEFAULT_USE_BACKLIGHT, DOMAIN, SUPPORTED_DOMAINS
+from .core.const import DEFAULT_SCAN_INTERVAL, DOMAIN, SUPPORTED_DOMAINS
 from .core.coordinator import Ready4SkyCoordinator
 from .core.device import Ready4SkyDevice
 
@@ -34,27 +34,17 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     mac = str(config.get(CONF_MAC)).upper()
     name = config.get(CONF_NAME) or config_entry.title
     password = config[CONF_PASSWORD]
-    backlight = config_entry.options.get(
-        CONF_USE_BACKLIGHT,
-        DEFAULT_USE_BACKLIGHT
-    )
     scan_interval = config_entry.options.get(
         CONF_SCAN_INTERVAL,
         DEFAULT_SCAN_INTERVAL
     )
 
-    kettler = Ready4SkyDevice(hass, mac, password, backlight, name)
-
-    async def _async_persist_use_backlight(value: bool) -> None:
-        current = config_entry.options.get(CONF_USE_BACKLIGHT)
-        value = bool(value)
-        if current is value:
-            return
-        new_options = dict(config_entry.options)
-        new_options[CONF_USE_BACKLIGHT] = value
-        hass.config_entries.async_update_entry(config_entry, options=new_options)
-
-    kettler.set_use_backlight_persist_callback(_async_persist_use_backlight)
+    kettler = Ready4SkyDevice(
+        hass=hass,
+        addr=mac,
+        key=password,
+        name=name
+    )
     await kettler.setNameAndType()
 
     first_connect_ok = False

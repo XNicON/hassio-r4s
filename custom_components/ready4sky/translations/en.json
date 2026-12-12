@@ -25,7 +25,8 @@
             "device_not_supported": "Selected device is not supported, contact developer",
             "device_not_found": "Device is no longer detected. Scan again",
             "already_configured": "This device is already configured",
-            "no_devices_found": "No Bluetooth devices found. Make sure Bluetooth scanning is enabled"
+            "no_devices_found": "No Bluetooth devices found. Make sure Bluetooth scanning is enabled",
+            "cannot_pair": "Unable to connect or authenticate. Put the device in pairing mode and try again."
         },
         "abort": {
             "already_configured": "Integration for this device is already configured",
@@ -71,7 +72,6 @@
             "init": {
                 "title": "Device settings",
                 "data": {
-                    "use_backlight": "Standby backlight",
                     "scan_interval": "Polling interval (seconds)"
                 }
             }

@@ -4,10 +4,9 @@
 import asyncio
 from dataclasses import dataclass
 import logging
-import secrets
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_MAC, CONF_NAME, CONF_PASSWORD
+from homeassistant.const import CONF_MAC, CONF_NAME, CONF_PASSWORD, CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
@@ -34,11 +33,14 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     config = config_entry.data
     mac = str(config.get(CONF_MAC)).upper()
     name = config.get(CONF_NAME) or config_entry.title
-    password = config.get(CONF_PASSWORD) or secrets.token_hex(8)
-    scan_interval = DEFAULT_SCAN_INTERVAL
+    password = config[CONF_PASSWORD]
     backlight = config_entry.options.get(
         CONF_USE_BACKLIGHT,
-        config.get(CONF_USE_BACKLIGHT, DEFAULT_USE_BACKLIGHT),
+        DEFAULT_USE_BACKLIGHT
+    )
+    scan_interval = config_entry.options.get(
+        CONF_SCAN_INTERVAL,
+        DEFAULT_SCAN_INTERVAL
     )
 
     kettler = Ready4SkyDevice(hass, mac, password, backlight, name)

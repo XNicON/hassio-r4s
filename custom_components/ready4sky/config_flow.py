@@ -1,82 +1,180 @@
-#!/usr/local/bin/python3
-# coding: utf-8
+"""Configuration flow for Ready4Sky Bluetooth devices."""
 
 import secrets
 
 from homeassistant import config_entries
-from homeassistant.const import (
-    CONF_MAC,
-    CONF_NAME,
-    CONF_PASSWORD,
-    CONF_SCAN_INTERVAL,
-)
+from homeassistant.components import bluetooth
+from homeassistant.components.bluetooth import async_discovered_service_info
+from homeassistant.const import CONF_MAC, CONF_NAME, CONF_PASSWORD, CONF_SCAN_INTERVAL
+from homeassistant.core import callback
+from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.translation import async_get_translations
+import voluptuous as vol
 from voluptuous import In, Required, Schema
 
 from .core.const import CONF_USE_BACKLIGHT, DEFAULT_SCAN_INTERVAL, DEFAULT_USE_BACKLIGHT, DOMAIN
-from .core.ble_client import BLEReady4SkyClient
 from .core.r4sconst import SUPPORTED_DEVICES
 
 
-# @config_entries.HANDLERS.register(DOMAIN)
 class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    """Handle setup of one physical Ready4Sky device per config entry."""
+
     VERSION = 1
-    CONNECTION_CLASS = config_entries.CONN_CLASS_LOCAL_POLL
 
-    def __init__(self):
-        self.data = {}
-        self._bleDevices = {}
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return Ready4SkyOptionsFlow()
 
-    async def async_step_user(self, user_input={}):
-        if user_input:
-            return await self.check_valid(user_input)
-        return await self.show_form()
+    def __init__(self) -> None:
+        self._ble_devices: dict[str, str] = {}
+        self._selected_address: str | None = None
+        self._selected_name: str | None = None
 
-    async def async_step_info(self, user_input={}):
-        return await self.create_entryS()
+    @callback
+    def _configured_macs(self) -> set[str]:
+        """Return the addresses already owned by this integration."""
+        return {
+            format_mac(unique_id)
+            for unique_id in self._async_current_ids(include_ignore=False)
+            if unique_id
+        }
 
-    async def show_form(self, user_input={}, errors={}):
-        self._bleDevices = await BLEReady4SkyClient.getDiscoverDevices(self.hass)
-        bleDevices = self._bleDevices.copy()
-
-        for address, name in bleDevices.items():
-            if address.replace(':', '') != bleDevices[address].replace('-', ''):
-                bleDevices[address] += ' (' + address + ')'
-
-            bleDevices[address] += ' - Supported' if SUPPORTED_DEVICES.get(name) is not None else ' - Not supported'
-
-        mac = str(user_input.get(CONF_MAC)).upper()
-        SCHEMA = Schema({
-            Required(CONF_MAC, default=mac): In(bleDevices),
-        })
-
-        return self.async_show_form(step_id='user', data_schema=SCHEMA, errors=errors)
-
-    def show_form_info(self):
-        return self.async_show_form(step_id='info')
-
-    async def create_entryS(self):
-        await self.async_set_unique_id(f'{DOMAIN}[{self.data.get(CONF_MAC)}]')
-        return self.async_create_entry(title=self.context["title_placeholders"]['name'], data=self.data)
-
-    async def check_valid(self, user_input):
-        mac = user_input.get(CONF_MAC)
-        identifier = f'{DOMAIN}[{mac}]'
-        if identifier in self._async_current_ids():
-            return self.async_abort(reason='already_configured')
-
-        if SUPPORTED_DEVICES.get(self._bleDevices[mac]) is None:
-            return await self.show_form(
-                user_input=user_input,
-                errors={
-                    'base': 'device_not_supported'
+    async def async_step_bluetooth(self, discovery_info):
+        """Handle an automatically discovered supported device."""
+        device_name = str(discovery_info.name or "").strip()
+        if device_name not in SUPPORTED_DEVICES:
+            return self.async_abort(
+                reason="not_supported",
+                description_placeholders={
+                    "name": device_name or discovery_info.address
                 }
             )
+        await self.async_set_unique_id(format_mac(discovery_info.address))
+        self._abort_if_unique_id_configured()
+        self._selected_address = discovery_info.address
+        self._selected_name = device_name
+        self.context["title_placeholders"] = {
+            "name": f"{device_name} ({discovery_info.address})"
+        }
+        return await self.async_step_bluetooth_confirm()
 
-        self.data = user_input
-        self.data[CONF_PASSWORD] = secrets.token_hex(8)
-        self.data[CONF_USE_BACKLIGHT] = DEFAULT_USE_BACKLIGHT
-        self.data[CONF_SCAN_INTERVAL] = DEFAULT_SCAN_INTERVAL
-        self.data[CONF_NAME] = self._bleDevices[mac]
-        self.context["title_placeholders"] = {"name": self._bleDevices[mac]}
+    async def async_step_bluetooth_confirm(self, user_input=None):
+        """Confirm an automatically discovered device."""
+        assert self._selected_address is not None
+        assert self._selected_name is not None
+        if user_input is not None:
+            return await self._async_create_device_entry(self._selected_address, self._selected_name)
+        return self.async_show_form(
+            step_id="bluetooth_confirm",
+            description_placeholders={
+                "name": self._selected_name,
+                "address": format_mac(self._selected_address)
+            }
+        )
 
-        return self.show_form_info()
+    async def async_step_user(self, user_input=None):
+        """Show all cached Bluetooth devices and let the user choose one."""
+        errors = {}
+        if user_input is not None:
+            address = user_input[CONF_MAC]
+            name = self._ble_devices.get(address, "")
+            if format_mac(address) in self._configured_macs():
+                errors["base"] = "already_configured"
+            elif address not in self._ble_devices:
+                errors["base"] = "device_not_found"
+            elif name not in SUPPORTED_DEVICES:
+                errors["base"] = "device_not_supported"
+            else:
+                await self.async_set_unique_id(format_mac(address), raise_on_progress=False)
+                self._abort_if_unique_id_configured()
+                self._selected_address = address
+                self._selected_name = name
+                self.context["title_placeholders"] = {"name": f"{name} ({address})"}
+                return await self.async_step_bluetooth_confirm()
+
+        await bluetooth.async_request_active_scan(self.hass)
+        self._ble_devices = {
+            str(info.address): str(info.name or "")
+            for info in async_discovered_service_info(self.hass, connectable=False)
+        }
+        configured = self._configured_macs()
+        translations = await async_get_translations(
+            hass=self.hass,
+            language=self.hass.config.language,
+            category="config",
+            integrations={DOMAIN}
+        )
+        status_labels = {
+            key: translations.get(f"component.{DOMAIN}.config.device_status.{key}", fallback)
+            for key, fallback in {
+                "configured": "Already configured",
+                "supported": "Supported",
+                "unsupported": "Not supported"
+            }.items()
+        }
+        choices = {}
+        priority = {}
+        for address, name in self._ble_devices.items():
+            label = f"{name} ({address})" if name else address
+            if format_mac(address) in configured:
+                status = status_labels["configured"]
+                status_priority = 1
+            elif name in SUPPORTED_DEVICES:
+                status = status_labels["supported"]
+                status_priority = 0
+            else:
+                status = status_labels["unsupported"]
+                status_priority = 2
+            choices[address] = f"{label} — {status}"
+            priority[address] = (status_priority, label.casefold())
+        choices = dict(sorted(choices.items(), key=lambda item: priority[item[0]]))
+        if not choices:
+            errors["base"] = "no_devices_found"
+        return self.async_show_form(
+            step_id="user",
+            data_schema=Schema({Required(CONF_MAC): In(choices)}),
+            errors=errors
+        )
+
+    async def _async_create_device_entry(self, address: str, name: str):
+        """Create a device entry with its Bluetooth address as unique ID."""
+        await self.async_set_unique_id(format_mac(address))
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=name,
+            data={
+                CONF_MAC: format_mac(address),
+                CONF_PASSWORD: secrets.token_hex(8),
+                CONF_NAME: name
+            },
+            options={
+                CONF_USE_BACKLIGHT: DEFAULT_USE_BACKLIGHT,
+                CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL
+            }
+        )
+
+
+class Ready4SkyOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Edit per-device Ready4Sky options."""
+
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(
+                title="",
+                data={**self.config_entry.options, **user_input}
+            )
+        options = self.config_entry.options
+        return self.async_show_form(
+            step_id="init",
+            data_schema=Schema({
+                vol.Required(
+                    CONF_USE_BACKLIGHT,
+                    default=options.get(CONF_USE_BACKLIGHT, DEFAULT_USE_BACKLIGHT)
+                ): bool,
+                vol.Required(
+                    CONF_SCAN_INTERVAL,
+                    default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+                ): vol.All(vol.Coerce(int), vol.Range(min=5, max=3600))
+            })
+        )

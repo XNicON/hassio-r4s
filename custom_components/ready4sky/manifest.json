@@ -15,5 +15,124 @@
         "bleak>=0.15.0",
         "bleak-retry-connector>=3.7.3"
     ],
-    "config_flow": true
+    "config_flow": true,
+    "bluetooth": [
+        {
+            "local_name": "RK-G200S"
+        },
+        {
+            "local_name": "RK-G200S-A"
+        },
+        {
+            "local_name": "RK-G200S-E"
+        },
+        {
+            "local_name": "RK-G201S"
+        },
+        {
+            "local_name": "RK-G202S"
+        },
+        {
+            "local_name": "RK-G203S"
+        },
+        {
+            "local_name": "RK-G204S"
+        },
+        {
+            "local_name": "RK-G210S"
+        },
+        {
+            "local_name": "RK-G211S"
+        },
+        {
+            "local_name": "RK-G212S"
+        },
+        {
+            "local_name": "RK-G213S"
+        },
+        {
+            "local_name": "RK-G214S"
+        },
+        {
+            "local_name": "RK-G233S"
+        },
+        {
+            "local_name": "RK-G240S"
+        },
+        {
+            "local_name": "RK-M136S"
+        },
+        {
+            "local_name": "RK-M139S"
+        },
+        {
+            "local_name": "RK-M170S"
+        },
+        {
+            "local_name": "RK-M170S-A"
+        },
+        {
+            "local_name": "RK-M170S-E"
+        },
+        {
+            "local_name": "RK-M171S"
+        },
+        {
+            "local_name": "RK-M173S"
+        },
+        {
+            "local_name": "RK-M173S-E"
+        },
+        {
+            "local_name": "RK-M215S"
+        },
+        {
+            "local_name": "RK-M216S"
+        },
+        {
+            "local_name": "RK-M216S-E"
+        },
+        {
+            "local_name": "RAC-3706S"
+        },
+        {
+            "local_name": "RSP-100S"
+        },
+        {
+            "local_name": "RSP-103S"
+        },
+        {
+            "local_name": "RFS-HPL001"
+        },
+        {
+            "local_name": "RCH-7001S"
+        },
+        {
+            "local_name": "RMC-M800S"
+        },
+        {
+            "local_name": "RMC-M223S"
+        },
+        {
+            "local_name": "RMC-M92S"
+        },
+        {
+            "local_name": "RMC-M92S-E"
+        },
+        {
+            "local_name": "RMC-M40S"
+        },
+        {
+            "local_name": "RFS-KKL002"
+        },
+        {
+            "local_name": "RFS-KKL003"
+        },
+        {
+            "local_name": "RFS-KKL004"
+        },
+        {
+            "local_name": "RFS-KMC002"
+        }
+    ]
 }

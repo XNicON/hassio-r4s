@@ -518,12 +518,6 @@ class BLEReady4SkyClient:
         except asyncio.CancelledError:
             return
 
-    @staticmethod
-    async def getDiscoverDevices(hass):
-        devices = await bluetooth.async_get_scanner(hass).discover()
-
-        return {str(device.address): str(device.name) for device in devices}
-
     async def disconnect(self):
         global _GLOBAL_LAST_DISCONNECT_TS
         try:

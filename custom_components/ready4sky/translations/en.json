@@ -18,6 +18,10 @@
             "bluetooth_confirm": {
                 "title": "Add device",
                 "description": "Found device **{name}** (MAC: {address}).\n\nPut the device in pairing mode as described in its instructions, then select Submit."
+            },
+            "bluetooth_pairing_failed": {
+                "title": "Pairing failed",
+                "description": "Could not connect to **{name}** (MAC: {address}) or authenticate. Check that the device is powered on, reachable over Bluetooth and in pairing mode, then try again."
             }
         },
         "error": {

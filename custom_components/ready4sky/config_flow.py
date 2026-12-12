@@ -69,7 +69,6 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Confirm an automatically discovered device."""
         assert self._selected_address is not None
         assert self._selected_name is not None
-        errors = {}
         if user_input is not None:
             device = Ready4SkyDevice(
                 hass=self.hass,
@@ -88,7 +87,13 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     self._selected_address,
                     exc_info=True
                 )
-                errors["base"] = "cannot_pair"
+                return self.async_show_form(
+                    step_id="bluetooth_pairing_failed",
+                    description_placeholders={
+                        "name": self._selected_name,
+                        "address": format_mac(self._selected_address)
+                    }
+                )
             else:
                 return await self._async_create_device_entry(self._selected_address, self._selected_name)
             finally:
@@ -98,9 +103,12 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             description_placeholders={
                 "name": self._selected_name,
                 "address": format_mac(self._selected_address)
-            },
-            errors=errors
+            }
         )
+
+    async def async_step_bluetooth_pairing_failed(self, user_input=None):
+        """Retry pairing after showing a translated error description."""
+        return await self.async_step_bluetooth_confirm(user_input)
 
     async def async_step_user(self, user_input=None):
         """Show all cached Bluetooth devices and let the user choose one."""

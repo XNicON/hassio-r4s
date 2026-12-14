@@ -21,7 +21,7 @@
             },
             "bluetooth_pairing_failed": {
                 "title": "Pairing failed",
-                "description": "Could not connect to **{name}** (MAC: {address}) or authenticate. Check that the device is powered on, reachable over Bluetooth and in pairing mode, then try again."
+                "description": "Could not connect to **{name}** (MAC: {address}) or authenticate. The device has a short range and may be too far from your Bluetooth adapter or proxy. Check that it is powered on and in pairing mode, move the device or adapter closer if needed, then try again."
             }
         },
         "error": {

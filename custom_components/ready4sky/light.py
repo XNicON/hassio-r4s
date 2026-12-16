@@ -15,6 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import Ready4SkyRuntimeData
 from .core.const import MODE_LIGHT, STATUS_OFF, STATUS_ON
 from .core.entity import Ready4SkyCoordinatorEntity
+from .core.scheduler import OperationPriority
 
 
 async def async_setup_entry(
@@ -35,8 +36,8 @@ class Ready4SkyNightlight(Ready4SkyCoordinatorEntity, LightEntity):
         super().__init__(coordinator)
         self.entity_description = LightEntityDescription(
             key="nightlight_on",
-            name=f"{self._device._name} Nightlight",
-            icon="mdi:floor-lamp",
+            translation_key="nightlight",
+            icon="mdi:floor-lamp"
         )
         self._attr_unique_id = self._build_unique_id("light", self.entity_description.key)
         self._attr_color_mode = ColorMode.RGB
@@ -58,16 +59,28 @@ class Ready4SkyNightlight(Ready4SkyCoordinatorEntity, LightEntity):
         )
 
     async def async_turn_on(self, **kwargs):
-        self._device._nightlight_brightness = kwargs.get(ATTR_BRIGHTNESS, self.brightness)
-        self._device._rgb1 = kwargs.get(ATTR_RGB_COLOR, self.rgb_color)
-        self._optimistic_update(
-            status=STATUS_ON,
-            mode=MODE_LIGHT,
-            nightlight_brightness=self._device._nightlight_brightness,
-            rgb1=self._device._rgb1,
+        brightness = kwargs.get(ATTR_BRIGHTNESS, self.brightness)
+        rgb_color = tuple(kwargs.get(ATTR_RGB_COLOR, self.rgb_color))
+        await self._optimistic_action(
+            operation_key="control",
+            action=lambda: self._device.startNightColor(
+                rgb1=rgb_color,
+                brightness=brightness
+            ),
+            changes={
+                "status": STATUS_ON,
+                "mode": MODE_LIGHT,
+                "nightlight_brightness": brightness,
+                "rgb1": rgb_color
+            },
+            priority=OperationPriority.NORMAL,
+            replaces=frozenset({"temperature"})
         )
-        await self._device.startNightColor()
 
     async def async_turn_off(self, **kwargs):
-        self._optimistic_update(status=STATUS_OFF)
-        await self._device.modeOff()
+        await self._optimistic_action(
+            operation_key="control",
+            action=self._device.modeOff,
+            changes={"status": STATUS_OFF},
+            replaces=frozenset({"temperature"})
+        )

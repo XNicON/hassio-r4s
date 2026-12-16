@@ -1,6 +1,6 @@
 {
     "domain": "ready4sky",
-    "name": "ready4sky",
+    "name": "Ready4Sky",
     "version": "2.0",
     "documentation": "https://github.com/XNicON/hassio-r4s/blob/master/README.md",
     "dependencies": [

@@ -1,6 +1,7 @@
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity, SwitchEntityDescription
 
 from ..entity import Ready4SkyCoordinatorEntity
+from ..scheduler import OperationPriority
 
 
 class Ready4SkySwitchIonization(Ready4SkyCoordinatorEntity, SwitchEntity):
@@ -8,9 +9,9 @@ class Ready4SkySwitchIonization(Ready4SkyCoordinatorEntity, SwitchEntity):
         super().__init__(coordinator)
         self.entity_description = SwitchEntityDescription(
             key="ionization_on",
-            name=f"{self._device._name} Enable Ionization",
+            translation_key="ionization",
             icon="mdi:flash",
-            device_class=SwitchDeviceClass.SWITCH,
+            device_class=SwitchDeviceClass.SWITCH
         )
         self._attr_unique_id = self._build_unique_id("switch", self.entity_description.key)
 
@@ -19,9 +20,17 @@ class Ready4SkySwitchIonization(Ready4SkyCoordinatorEntity, SwitchEntity):
         return self.coordinator.data.get("ionization") == '01'
 
     async def async_turn_on(self, **kwargs):
-        self._optimistic_update(ionization='01')
-        await self._device.modeIon('01')
+        await self._optimistic_action(
+            operation_key="ionization",
+            action=lambda: self._device.modeIon(onoff="01"),
+            changes={"ionization": "01"},
+            priority=OperationPriority.NORMAL
+        )
 
     async def async_turn_off(self, **kwargs):
-        self._optimistic_update(ionization='00')
-        await self._device.modeIon('00')
+        await self._optimistic_action(
+            operation_key="ionization",
+            action=lambda: self._device.modeIon(onoff="00"),
+            changes={"ionization": "00"},
+            priority=OperationPriority.NORMAL
+        )

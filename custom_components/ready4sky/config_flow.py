@@ -7,15 +7,19 @@ import secrets
 from homeassistant import config_entries
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth import async_discovered_service_info
-from homeassistant.const import CONF_MAC, CONF_NAME, CONF_PASSWORD, CONF_SCAN_INTERVAL
+from homeassistant.const import CONF_MAC, CONF_NAME, CONF_PASSWORD
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.translation import async_get_translations
-import voluptuous as vol
 from voluptuous import In, Required, Schema
 
-from .core.const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .core.const import DOMAIN
 from .core.device import Ready4SkyDevice
+from .core.discovery import (
+    DiscoveryStatus,
+    build_device_choices,
+    classify_discovered_devices
+)
 from .core.r4sconst import SUPPORTED_DEVICES
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,11 +29,6 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle setup of one physical Ready4Sky device per config entry."""
 
     VERSION = 1
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry):
-        return Ready4SkyOptionsFlow()
 
     def __init__(self) -> None:
         self._ble_devices: dict[str, str] = {}
@@ -72,15 +71,16 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             device = Ready4SkyDevice(
                 hass=self.hass,
-                addr=self._selected_address.upper(),
+                addr=format_mac(self._selected_address),
                 key=self._pairing_key,
                 name=self._selected_name
             )
             try:
                 async with asyncio.timeout(45):
-                    await device.setNameAndType()
-                    async with device._conn:
-                        pass
+                    async with device._conn.pairing_session():
+                        await device.setNameAndType()
+                        async with device._conn:
+                            pass
             except Exception:
                 _LOGGER.debug(
                     "Pairing failed for %s",
@@ -96,8 +96,6 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
             else:
                 return await self._async_create_device_entry(self._selected_address, self._selected_name)
-            finally:
-                await device.disconnect()
         return self.async_show_form(
             step_id="bluetooth_confirm",
             description_placeholders={
@@ -150,22 +148,20 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "unsupported": "Not supported"
             }.items()
         }
-        choices = {}
-        priority = {}
-        for address, name in self._ble_devices.items():
-            label = f"{name} ({address})" if name else address
-            if format_mac(address) in configured:
-                status = status_labels["configured"]
-                status_priority = 1
-            elif name in SUPPORTED_DEVICES:
-                status = status_labels["supported"]
-                status_priority = 0
-            else:
-                status = status_labels["unsupported"]
-                status_priority = 2
-            choices[address] = f"{label} — {status}"
-            priority[address] = (status_priority, label.casefold())
-        choices = dict(sorted(choices.items(), key=lambda item: priority[item[0]]))
+        devices = classify_discovered_devices(
+            discovered=self._ble_devices,
+            configured_macs=configured,
+            supported_names=SUPPORTED_DEVICES,
+            normalize_mac=format_mac
+        )
+        choices = build_device_choices(
+            devices=devices,
+            status_labels={
+                DiscoveryStatus.CONFIGURED: status_labels["configured"],
+                DiscoveryStatus.SUPPORTED: status_labels["supported"],
+                DiscoveryStatus.UNSUPPORTED: status_labels["unsupported"]
+            }
+        )
         if not choices:
             errors["base"] = "no_devices_found"
         return self.async_show_form(
@@ -179,31 +175,10 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(format_mac(address))
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
-            title=name,
+            title=f"{name} ({format_mac(address)})",
             data={
                 CONF_MAC: format_mac(address),
                 CONF_PASSWORD: self._pairing_key,
                 CONF_NAME: name
-            },
-            options={
-                CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL
             }
-        )
-
-
-class Ready4SkyOptionsFlow(config_entries.OptionsFlowWithReload):
-    """Edit per-device Ready4Sky options."""
-
-    async def async_step_init(self, user_input=None):
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-        options = self.config_entry.options
-        return self.async_show_form(
-            step_id="init",
-            data_schema=Schema({
-                vol.Required(
-                    CONF_SCAN_INTERVAL,
-                    default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-                ): vol.All(vol.Coerce(int), vol.Range(min=5, max=3600))
-            })
         )

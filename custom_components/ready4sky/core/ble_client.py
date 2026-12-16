@@ -3,10 +3,12 @@
 
 import asyncio
 import binascii
-import inspect
 import logging
 import time
-import weakref
+from collections import deque
+from contextlib import asynccontextmanager
+
+from .radio import BusyConnectionError, get_radio
 from textwrap import wrap
 
 from bleak import (BleakClient, BleakError)
@@ -14,39 +16,19 @@ from bleak_retry_connector import BleakOutOfConnectionSlotsError, establish_conn
 from homeassistant.components import bluetooth
 
 from .r4sconst import SUPPORTED_DEVICES
+from .tracing import OPERATION_ID
 
 _LOGGER = logging.getLogger(__name__)
 
 UART_RX_CHAR_UUID = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
 UART_TX_CHAR_UUID = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"
 
-_GLOBAL_RADIO_SEM: asyncio.Semaphore | None = None
-_GLOBAL_CLIENTS: "weakref.WeakSet[BLEReady4SkyClient]" = weakref.WeakSet()
-_GLOBAL_LAST_DISCONNECT_TS = 0.0
-_GLOBAL_CONNECT_SETTLE_SEC = 0.8
-
-
-class BusyConnectionError(BleakError):
-    """Transient non-failure state: another connect flow is in progress."""
-
-
-def _get_global_radio_sem() -> asyncio.Semaphore:
-    global _GLOBAL_RADIO_SEM
-    if _GLOBAL_RADIO_SEM is None:
-        _GLOBAL_RADIO_SEM = asyncio.Semaphore(1)
-    return _GLOBAL_RADIO_SEM
-
-
-def _seconds_since_last_disconnect() -> float:
-    return time.monotonic() - _GLOBAL_LAST_DISCONNECT_TS
-
-
 class BLEReady4SkyClient:
     def __init__(self, hass, mac, key, name=None):
         self._name = (name or "").strip()
         self._type = SUPPORTED_DEVICES.get(self._name)
         self._hass = hass
-        self._mac = mac
+        self._mac = mac.upper()
         self._key = key
         self._iter = 0
         self._callbacks = {}
@@ -58,10 +40,14 @@ class BLEReady4SkyClient:
         self._write_lock = asyncio.Lock()
         self._session_lock = asyncio.Lock()
         self._notifications_enabled = False
+        self._notification_count = 0
+        self._invalid_notification_count = 0
+        self._notification_history = deque(maxlen=16)
         self._session_users = 0
+        self._gate_held = False
+        self._pairing_active = False
         self._holds_global_radio = False
         self._radio_waiters = 0
-        self._user_waiters = 0
         self._disconnect_done = asyncio.Event()
         self._disconnect_done.set()
         self._disconnect_task: asyncio.Task | None = None
@@ -70,6 +56,8 @@ class BLEReady4SkyClient:
         self._max_backoff_seconds = 20
         self._next_connect_ts = 0.0
         self._connection_epoch = 0
+        self._session_started_callback = None
+        self._session_ended_callback = None
         self._last_activity = time.monotonic()
         self._connect_fail_streak = 0
         self._connect_fail_total = 0
@@ -77,78 +65,28 @@ class BLEReady4SkyClient:
         self._last_connect_ok_ts = 0.0
         self._last_connect_fail_ts = 0.0
         self._avg_connect_ms = 0.0
-        _GLOBAL_CLIENTS.add(self)
+        self._connect_samples_ms = deque(maxlen=128)
+        self._disconnect_last_ms = None
+        self._disconnect_fail_total = 0
+        self._radio = get_radio(hass)
 
     async def _session_users_count(self) -> int:
         async with self._session_lock:
             return self._session_users
 
-    async def _wait_and_disconnect_peers(self, blocking: bool) -> None:
-        """Ensure no other Ready4Sky client keeps active BLE link while we connect."""
-        deadline = time.monotonic() + 3.0 if blocking else time.monotonic()
-        while True:
-            busy_peers: list[str] = []
-            disconnected_any = False
-            for peer in list(_GLOBAL_CLIENTS):
-                if peer is self:
-                    continue
-                conn = peer._conn
-                if conn is None or not conn.is_connected:
-                    continue
-                # Poll/background connect must not steal radio from connected peer.
-                # Handoff is allowed only for blocking (user) operations.
-                if not blocking:
-                    raise BusyConnectionError(f"Peer holds BLE link: {peer._mac}")
-                peer_users = await peer._session_users_count()
-                if (
-                    peer_users > 0
-                    or peer._user_waiters > 0
-                    or peer._write_lock.locked()
-                    or peer._connect_lock.locked()
-                ):
-                    busy_peers.append(peer._mac)
-                    continue
-                _LOGGER.debug(
-                    "Disconnecting peer %s before connecting %s (single-radio mode)",
-                    peer._mac,
-                    self._mac,
-                )
-                await peer.disconnect()
-                disconnected_any = True
-            if not busy_peers:
-                return
-            if not blocking:
-                raise BusyConnectionError(f"Peer is busy: {', '.join(busy_peers)}")
-            if time.monotonic() >= deadline:
-                raise BleakError(f"Timed out waiting for peer session to finish: {', '.join(busy_peers)}")
-            if not disconnected_any:
-                await asyncio.sleep(0.1)
-
-    def _has_peer_radio_waiters(self) -> bool:
-        for peer in list(_GLOBAL_CLIENTS):
-            if peer is self:
-                continue
-            # Immediate handoff should favor queued user commands, not poll waiters.
-            if peer._radio_waiters > 0 and peer._user_waiters > 0:
-                return True
-        return False
-
-    def set_user_waiters(self, count: int) -> None:
-        self._user_waiters = max(0, int(count))
-
-    def _has_peer_user_waiters(self) -> bool:
-        for peer in list(_GLOBAL_CLIENTS):
-            if peer is self:
-                continue
-            if peer._user_waiters > 0:
-                return True
-        return False
-
     def _get_ble_device(self):
-        device = bluetooth.async_ble_device_from_address(self._hass, self._mac, True)
+        device = bluetooth.async_ble_device_from_address(
+            hass=self._hass,
+            address=self._mac,
+            connectable=True
+        )
         if device is None:
-            # Fallback to any known advertisement record for metadata.
-            device = bluetooth.async_ble_device_from_address(self._hass, self._mac, False)
+            # Fallback to any known advertisement record for metadata
+            device = bluetooth.async_ble_device_from_address(
+                hass=self._hass,
+                address=self._mac,
+                connectable=False
+            )
         return device
 
     async def _resolve_ble_device(self, attempts: int = 1, delay: float = 1.0):
@@ -225,6 +163,7 @@ class BLEReady4SkyClient:
         self._connect_fail_streak = 0
         self._last_connect_ok_ts = time.time()
         connect_ms = duration_s * 1000.0
+        self._connect_samples_ms.append(connect_ms)
         # EMA keeps the metric stable but still responsive to regression.
         if self._avg_connect_ms <= 0:
             self._avg_connect_ms = connect_ms
@@ -239,7 +178,50 @@ class BLEReady4SkyClient:
     async def __aenter__(self):
         return await self.acquire_session(blocking=True)
 
+    @asynccontextmanager
+    async def pairing_session(self):
+        """
+        Hold exclusive access until pairing and connection cleanup finish
+        """
+        gate = self._radio.gate
+        if self._radio.closed:
+            raise RuntimeError("Ready4Sky radio is closed")
+        await gate.acquire(pairing=True, blocking=True)
+        self._pairing_active = True
+        try:
+            yield
+        finally:
+            cleanup = asyncio.create_task(self.disconnect())
+            try:
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    await cleanup
+                    raise
+            finally:
+                self._pairing_active = False
+                gate.release()
+
     async def acquire_session(self, blocking: bool = True):
+        gate = self._radio.gate
+        if self._radio.closed:
+            raise RuntimeError("Ready4Sky radio is closed")
+        regular_session = not self._pairing_active
+        if regular_session:
+            await gate.acquire(pairing=False, blocking=blocking)
+        try:
+            if self._radio.closed:
+                raise RuntimeError("Ready4Sky radio is closed")
+            result = await self._acquire_session(blocking=blocking)
+        except BaseException:
+            if regular_session:
+                gate.release()
+            raise
+        if regular_session:
+            self._gate_held = True
+        return result
+
+    async def _acquire_session(self, blocking: bool = True):
         if self._disconnect_task is not None and not self._disconnect_task.done():
             self._disconnect_task.cancel()
             self._disconnect_task = None
@@ -267,9 +249,7 @@ class BLEReady4SkyClient:
                         return self
 
                 if not already_holds_radio:
-                    radio_sem = _get_global_radio_sem()
-                    if not blocking and self._has_peer_user_waiters():
-                        raise BusyConnectionError("Peer has pending user operations")
+                    radio_sem = self._radio.semaphore
                     self._radio_waiters += 1
                     waiting_for_radio = True
                     if blocking:
@@ -307,7 +287,7 @@ class BLEReady4SkyClient:
                 if waiting_for_radio:
                     self._radio_waiters = max(0, self._radio_waiters - 1)
                 if acquired_radio and not adopted_radio:
-                    _get_global_radio_sem().release()
+                    self._radio.semaphore.release()
             if not blocking:
                 break
             # Avoid tight spin loop when connection is unstable.
@@ -316,6 +296,37 @@ class BLEReady4SkyClient:
         raise BleakError(f"Unable to acquire BLE session for {self._mac}")
 
     async def ensure_connected(self, blocking: bool = True):
+        """
+        Trace connection attempts including guard rejection and cancellation
+        """
+        started_at = time.monotonic()
+        outcome = "connected"
+        _LOGGER.debug(
+            "Connect started operation_id=%s mac=%s epoch=%s blocking=%s",
+            OPERATION_ID.get() or "none",
+            self._mac,
+            self._connection_epoch,
+            blocking
+        )
+        try:
+            return await self._ensure_connected(blocking=blocking)
+        except BaseException as error:
+            outcome = type(error).__name__
+            raise
+        finally:
+            _LOGGER.debug(
+                "Connect finished operation_id=%s session_id=%s:%s outcome=%s elapsed_s=%.3f",
+                OPERATION_ID.get() or "none",
+                self._mac,
+                self._connection_epoch,
+                outcome,
+                time.monotonic() - started_at
+            )
+
+    async def _ensure_connected(self, blocking: bool = True):
+        """
+        Acquire and authenticate a connection after transport guards
+        """
         if self._type is None:
             if not await self.resolveIdentity():
                 if not blocking:
@@ -334,7 +345,7 @@ class BLEReady4SkyClient:
                 raise BusyConnectionError(f"Device is not visible in HA BLE cache: {self._mac}")
 
         async with self._connect_lock:
-            settle_left = _GLOBAL_CONNECT_SETTLE_SEC - _seconds_since_last_disconnect()
+            settle_left = self._radio.settle_left()
             if settle_left > 0:
                 if not blocking:
                     raise BusyConnectionError(
@@ -367,7 +378,12 @@ class BLEReady4SkyClient:
 
             try:
                 # BlueZ is sensitive to concurrent connect attempts across devices.
-                await self._wait_and_disconnect_peers(blocking=blocking)
+                await self._radio.prepare_connection(
+                    client=self
+                )
+                settle_left = self._radio.settle_left()
+                if settle_left > 0:
+                    await asyncio.sleep(settle_left)
                 connect_started = time.monotonic()
                 self._device = await self._resolve_ble_device(attempts=12, delay=1.0) or self._device
                 if self._device is not None:
@@ -396,6 +412,7 @@ class BLEReady4SkyClient:
                 _LOGGER.debug("BLE connected to %s in %.3fs", self._mac, connect_duration)
                 self._record_connect_success(connect_duration)
 
+                self._iter = 0
                 self._available = True
                 self._reset_backoff()
                 notify_started = time.monotonic()
@@ -403,6 +420,10 @@ class BLEReady4SkyClient:
                 _LOGGER.debug("Notifications enabled for %s in %.3fs", self._mac, time.monotonic() - notify_started)
                 await self.connectAfter()
                 return self
+            except asyncio.CancelledError:
+                self._available = False
+                await self.disconnect()
+                raise
             except BleakOutOfConnectionSlotsError as ex:
                 _LOGGER.warning("No BLE connection slots available for %s: %s", self._mac, ex)
                 self._available = False
@@ -435,6 +456,8 @@ class BLEReady4SkyClient:
         self._available = False
         self._notifications_enabled = False
         self._conn = None
+        if self._session_ended_callback is not None:
+            self._session_ended_callback(epoch, unexpected=True)
 
     async def enableNotification(self):
         if self._conn is None:
@@ -448,7 +471,15 @@ class BLEReady4SkyClient:
         # On BlueZ + AcquireNotify direct CCCD writes are rejected. Let Bleak/BlueZ
         # handle enabling notifications internally via start_notify.
         try:
-            await self._conn.start_notify(UART_TX_CHAR_UUID, self.handleNotification)
+            epoch = self._connection_epoch
+
+            def notification(handle, data):
+                if epoch == self._connection_epoch and self._conn is not None:
+                    self.handleNotification(handle, data)
+
+            if self._session_started_callback is not None:
+                self._session_started_callback(epoch)
+            await self._conn.start_notify(UART_TX_CHAR_UUID, notification)
             self._notifications_enabled = True
         except BleakError as ex:
             message = str(ex)
@@ -468,6 +499,14 @@ class BLEReady4SkyClient:
         await self.release_session()
 
     async def release_session(self):
+        try:
+            await self._release_session()
+        finally:
+            if self._gate_held:
+                self._gate_held = False
+                self._radio.gate.release()
+
+    async def _release_session(self):
         should_schedule_disconnect = False
         release_global_radio = False
         handoff_disconnect_now = False
@@ -478,8 +517,9 @@ class BLEReady4SkyClient:
             if should_schedule_disconnect and self._holds_global_radio:
                 # Fast handoff: if another device is waiting for radio, release this
                 # link immediately instead of waiting disconnect_delay.
-                if self._has_peer_radio_waiters():
+                if self._radio.has_waiters:
                     handoff_disconnect_now = True
+                    self._holds_global_radio = False
                 else:
                     self._holds_global_radio = False
                     release_global_radio = True
@@ -487,15 +527,19 @@ class BLEReady4SkyClient:
 
         if handoff_disconnect_now:
             _LOGGER.debug("Immediate radio handoff from %s: peer waiter detected", self._mac)
-            await self.disconnect()
-            async with self._session_lock:
-                if self._holds_global_radio:
-                    self._holds_global_radio = False
-            _get_global_radio_sem().release()
+            disconnect_task = asyncio.create_task(self.disconnect())
+            try:
+                try:
+                    await asyncio.shield(disconnect_task)
+                except asyncio.CancelledError:
+                    await disconnect_task
+                    raise
+            finally:
+                self._radio.semaphore.release()
             return
 
         if release_global_radio:
-            _get_global_radio_sem().release()
+            self._radio.semaphore.release()
 
         if should_schedule_disconnect and (self._disconnect_task is None or self._disconnect_task.done()):
             _LOGGER.debug("Scheduling delayed disconnect for %s in %ss", self._mac, self._disconnect_delay)
@@ -519,7 +563,14 @@ class BLEReady4SkyClient:
             return
 
     async def disconnect(self):
-        global _GLOBAL_LAST_DISCONNECT_TS
+        started_at = time.monotonic()
+        session_id = f"{self._mac}:{self._connection_epoch}"
+        outcome = "disconnected"
+        _LOGGER.debug(
+            "Disconnect started operation_id=%s session_id=%s",
+            OPERATION_ID.get() or "none",
+            session_id
+        )
         try:
             current_task = asyncio.current_task()
             if (
@@ -531,28 +582,70 @@ class BLEReady4SkyClient:
             self._disconnect_task = None
             self._disconnect_done.clear()
             conn = self._conn
+            previous_epoch = self._connection_epoch
             self._connection_epoch += 1
             self._conn = None
             self._notifications_enabled = False
+            if self._session_ended_callback is not None:
+                self._session_ended_callback(previous_epoch)
 
             if conn is not None and conn.is_connected:
                 # With AcquireNotify BlueZ closes the notify FD on disconnect; explicit
                 # stop_notify is unnecessary and often raises. Simply disconnect.
-                await conn.disconnect()
-                _GLOBAL_LAST_DISCONNECT_TS = time.monotonic()
+                async with asyncio.timeout(5.0):
+                    await conn.disconnect()
+                self._radio.last_disconnect = time.monotonic()
 
             self._iter = 0
         except asyncio.CancelledError:
-            # Can happen during connect/disconnect race in BlueZ; treat as benign.
+            outcome = "cancelled"
             _LOGGER.debug("disconnect cancelled for %s", self._mac)
+            raise
         except Exception as ex:
+            outcome = type(ex).__name__
+            self._disconnect_fail_total += 1
             self._available = False
             _LOGGER.error('disconnect failed')
             _LOGGER.exception(ex)
+            if conn is not None and conn.is_connected:
+                self._conn = conn
+            raise
         finally:
             self._disconnect_done.set()
+            self._disconnect_last_ms = round((time.monotonic() - started_at) * 1000, 1)
+            _LOGGER.debug(
+                "Disconnect finished session_id=%s outcome=%s elapsed_s=%.3f",
+                session_id,
+                outcome,
+                time.monotonic() - started_at
+            )
 
     def handleNotification(self, handle, data):
+        """
+        Record callback boundaries and dispatch one complete notification
+        """
+        self._notification_count += 1
+        boundaries_valid = len(data) >= 4 and data[0] == 0x55 and data[-1] == 0xAA
+        self._notification_history.append({
+            "received_at": time.monotonic(),
+            "epoch": self._connection_epoch,
+            "length": len(data),
+            "boundaries_valid": boundaries_valid,
+            "hex": data[:512].hex(),
+            "capture_truncated": len(data) > 512
+        })
+        _LOGGER.debug(
+            "BLE notification from %s epoch=%s length=%s full=%s",
+            self._mac,
+            self._connection_epoch,
+            len(data),
+            data.hex()
+        )
+        if not boundaries_valid:
+            self._invalid_notification_count += 1
+            _LOGGER.warning("Invalid notification frame from %s: %s", self._mac, data.hex())
+            return
+
         arrData = wrap(binascii.b2a_hex(data).decode("utf-8"), 2)
         respType = arrData[2]
 
@@ -568,33 +661,38 @@ class BLEReady4SkyClient:
     def setCallback(self, respType, function):
         self._callbacks[str(respType)] = function
 
+    def set_session_callbacks(self, *, started, ended):
+        """
+        Register local connection generation lifecycle callbacks
+        """
+        self._session_started_callback = started
+        self._session_ended_callback = ended
+
     async def makeRequest(self, value):
         cmd = wrap(value, 2)
-        _LOGGER.debug('MAKE REQUEST: cmd %s, full %s', cmd[2], cmd)
+        _LOGGER.debug(
+            "GATT write operation_id=%s session_id=%s:%s command=%s iterator=%s full=%s",
+            OPERATION_ID.get() or "none",
+            self._mac,
+            self._connection_epoch,
+            cmd[2],
+            cmd[1],
+            cmd
+        )
 
         async with self._write_lock:
             self._last_activity = time.monotonic()
             if self._conn is None or not self._conn.is_connected:
-                await self.ensure_connected()
+                raise BleakError("BLE session ended before write")
 
             try:
                 await self._conn.write_gatt_char(UART_RX_CHAR_UUID, binascii.a2b_hex(bytes(value, 'utf-8')), True)
                 return True
-            except BleakError as ex:
-                _LOGGER.error('not send request %s', inspect.getouterframes(inspect.currentframe(), 2)[1][3])
-                _LOGGER.exception(ex)
+            except (BleakError, OSError, TimeoutError):
+                _LOGGER.exception("GATT write failed for %s on %s", cmd[2], self._mac)
                 self._notifications_enabled = False
 
         return False
-
-    async def sendRequest(self, cmdHex, dataHex=''):
-        ok, _iter_hex = await self.sendRequestWithIter(cmdHex, dataHex)
-        return ok
-
-    async def sendRequestWithIter(self, cmdHex, dataHex=''):
-        iter_hex = self.getHexNextIter()
-        ok = await self.makeRequest('55' + iter_hex + str(cmdHex) + dataHex + 'aa')
-        return ok, iter_hex
 
     @staticmethod
     def hexToDec(hexStr: str) -> int:
@@ -605,9 +703,11 @@ class BLEReady4SkyClient:
         return num.to_bytes((num.bit_length() + 7) // 8, 'little').hex() or '00'
 
     def getHexNextIter(self) -> str:
+        """
+        Allocate the next one-byte sequence number with cyclic wraparound
+        """
         current = self._iter
-        self._iter = 0 if self._iter > 254 else self._iter + 1
-
+        self._iter = (current + 1) % 256
         return self.decToHex(current)
 
     async def connectAfter(self):
@@ -621,12 +721,21 @@ class BLEReady4SkyClient:
         self._disconnect_delay = max(0, int(seconds))
 
     def health_snapshot(self) -> dict:
+        ordered = sorted(self._connect_samples_ms)
         return {
+            "notification_count": self._notification_count,
+            "invalid_notification_count": self._invalid_notification_count,
+            "notification_history": [dict(item) for item in self._notification_history],
             "connect_fail_streak": self._connect_fail_streak,
             "connect_fail_total": self._connect_fail_total,
             "connect_success_total": self._connect_success_total,
             "last_connect_ok_ts": self._last_connect_ok_ts,
             "last_connect_fail_ts": self._last_connect_fail_ts,
             "avg_connect_ms": round(self._avg_connect_ms, 1),
+            "connect_latency_samples": len(ordered),
+            "connect_latency_p50_ms": None if not ordered else round(ordered[round((len(ordered) - 1) * 0.5)], 1),
+            "connect_latency_p95_ms": None if not ordered else round(ordered[round((len(ordered) - 1) * 0.95)], 1),
+            "disconnect_last_ms": self._disconnect_last_ms,
+            "disconnect_fail_total": self._disconnect_fail_total,
             "backoff_seconds": self._backoff_seconds,
         }

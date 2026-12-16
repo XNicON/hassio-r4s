@@ -9,7 +9,7 @@ class Ready4SkyPowerSwitch(Ready4SkyCoordinatorEntity, SwitchEntity):
         super().__init__(coordinator)
         self.entity_description = SwitchEntityDescription(
             key="power_on",
-            name=f"{self._device._name} Turn power"
+            translation_key="power"
         )
         self._attr_unique_id = self._build_unique_id("switch", self.entity_description.key)
 
@@ -21,9 +21,15 @@ class Ready4SkyPowerSwitch(Ready4SkyCoordinatorEntity, SwitchEntity):
         )
 
     async def async_turn_on(self, **kwargs):
-        self._optimistic_update(status=STATUS_ON, mode=MODE_BOIL)
-        await self._device.modeOn()
+        await self._optimistic_action(
+            operation_key="control",
+            action=self._device.modeOn,
+            changes={"status": STATUS_ON, "mode": MODE_BOIL}
+        )
 
     async def async_turn_off(self, **kwargs):
-        self._optimistic_update(status=STATUS_OFF)
-        await self._device.modeOff()
+        await self._optimistic_action(
+            operation_key="control",
+            action=self._device.modeOff,
+            changes={"status": STATUS_OFF}
+        )

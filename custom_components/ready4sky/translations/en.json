@@ -1,19 +1,21 @@
 {
+    "exceptions": {
+        "command_rejected": {
+            "message": "{name} rejected the command. Its state will be checked."
+        },
+        "command_unknown": {
+            "message": "Could not confirm whether {name} executed the command. Check the device state before trying again."
+        }
+    },
     "config": {
         "flow_title": "{name}",
-        "title": "Redmond SkyKettle",
         "step": {
             "user": {
                 "title": "Setup a new device",
                 "description": "Is need help - click (?)",
                 "data": {
-                    "device": "Bluetooth device",
                     "mac": "Device's name and MAC-address"
                 }
-            },
-            "info": {
-                "title": "First connect to device...",
-                "description": "Put the device into pairing mode according to the instructions, and then press SUBMIT"
             },
             "bluetooth_confirm": {
                 "title": "Add device",
@@ -25,12 +27,10 @@
             }
         },
         "error": {
-            "wrong_mac": "MAC is malformed",
             "device_not_supported": "Selected device is not supported, contact developer",
             "device_not_found": "Device is no longer detected. Scan again",
             "already_configured": "This device is already configured",
-            "no_devices_found": "No Bluetooth devices found. Make sure Bluetooth scanning is enabled",
-            "cannot_pair": "Unable to connect or authenticate. Put the device in pairing mode and try again."
+            "no_devices_found": "No Bluetooth devices found. Make sure Bluetooth scanning is enabled"
         },
         "abort": {
             "already_configured": "Integration for this device is already configured",
@@ -55,28 +55,88 @@
                     "on": "On",
                     "off": "Off"
                 }
-            }
-        },
-        "water_heater": {
-            "r4s": {
+            },
+            "status": {
+                "name": "Status",
                 "state": {
                     "boil": "Boil",
                     "keep_warm": "Keep warm",
+                    "light": "Night light",
                     "program": "Program",
                     "delayed_start": "Delayed start",
-                    "manual": "Manual",
                     "on": "On",
                     "off": "Off"
                 }
+            },
+            "energy": {
+                "name": "Energy"
+            },
+            "starts": {
+                "name": "Starts"
+            },
+            "program_duration": {
+                "name": "Program duration"
+            },
+            "timer": {
+                "name": "Timer"
             }
-        }
-    },
-    "options": {
-        "step": {
-            "init": {
-                "title": "Device settings",
-                "data": {
-                    "scan_interval": "Polling interval (seconds)"
+        },
+        "switch": {
+            "standby_backlight": {
+                "name": "Standby backlight"
+            },
+            "sound": {
+                "name": "Sound"
+            },
+            "ionization": {
+                "name": "Ionization"
+            },
+            "power": {
+                "name": "Power"
+            }
+        },
+        "fan": {
+            "fan": {
+                "name": "Fan"
+            }
+        },
+        "light": {
+            "nightlight": {
+                "name": "Night light"
+            }
+        },
+        "water_heater": {
+            "kettle": {
+                "name": "Kettle",
+                "state": {
+                    "boil": "Boil",
+                    "keep_warm": "Keep warm",
+                    "off": "Off"
+                }
+            },
+            "cooker": {
+                "name": "Cooker",
+                "state": {
+                    "rice": "Rice",
+                    "slow_cooking": "Slow cooking",
+                    "pilaf": "Pilaf",
+                    "frying_vegetables": "Frying vegetables",
+                    "frying_fish": "Frying fish",
+                    "frying_meat": "Frying meat",
+                    "stewing_vegetables": "Stewing vegetables",
+                    "stewing_fish": "Stewing fish",
+                    "stewing_meat": "Stewing meat",
+                    "pasta": "Pasta",
+                    "milk_porridge": "Milk porridge",
+                    "soup": "Soup",
+                    "yogurt": "Yogurt",
+                    "baking": "Baking",
+                    "steam_vegetables": "Steaming vegetables",
+                    "steam_fish": "Steaming fish",
+                    "steam_meat": "Steaming meat",
+                    "hot": "Hot",
+                    "manual": "Manual",
+                    "off": "Off"
                 }
             }
         }

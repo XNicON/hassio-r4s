@@ -1,0 +1,144 @@
+{
+    "exceptions": {
+        "command_rejected": {
+            "message": "{name} rejected the command. Its state will be checked."
+        },
+        "command_unknown": {
+            "message": "Could not confirm whether {name} executed the command. Check the device state before trying again."
+        }
+    },
+    "config": {
+        "flow_title": "{name}",
+        "step": {
+            "user": {
+                "title": "Setup a new device",
+                "description": "Is need help - click (?)",
+                "data": {
+                    "mac": "Device's name and MAC-address"
+                }
+            },
+            "bluetooth_confirm": {
+                "title": "Add device",
+                "description": "Found device **{name}** (MAC: {address}).\n\nPut the device in pairing mode as described in its instructions, then select Submit."
+            },
+            "bluetooth_pairing_failed": {
+                "title": "Pairing failed",
+                "description": "Could not connect to **{name}** (MAC: {address}) or authenticate. The device has a short range and may be too far from your Bluetooth adapter or proxy. Check that it is powered on and in pairing mode, move the device or adapter closer if needed, then try again."
+            }
+        },
+        "error": {
+            "device_not_supported": "Selected device is not supported, contact developer",
+            "device_not_found": "Device is no longer detected. Scan again",
+            "already_configured": "This device is already configured",
+            "no_devices_found": "No Bluetooth devices found. Make sure Bluetooth scanning is enabled"
+        },
+        "abort": {
+            "already_configured": "Integration for this device is already configured",
+            "not_supported": "Device {name} was found, but this model is not supported by the integration"
+        },
+        "device_status": {
+            "configured": "Already configured",
+            "supported": "Supported",
+            "unsupported": "Not supported"
+        }
+    },
+    "entity": {
+        "sensor": {
+            "r4s": {
+                "state": {
+                    "boil": "Boil",
+                    "keep_warm": "Keep warm",
+                    "light": "Night light",
+                    "program": "Program",
+                    "delayed_start": "Delayed start",
+                    "manual": "Manual",
+                    "on": "On",
+                    "off": "Off"
+                }
+            },
+            "status": {
+                "name": "Status",
+                "state": {
+                    "boil": "Boil",
+                    "keep_warm": "Keep warm",
+                    "light": "Night light",
+                    "program": "Program",
+                    "delayed_start": "Delayed start",
+                    "on": "On",
+                    "off": "Off"
+                }
+            },
+            "energy": {
+                "name": "Energy"
+            },
+            "starts": {
+                "name": "Starts"
+            },
+            "program_duration": {
+                "name": "Program duration"
+            },
+            "timer": {
+                "name": "Timer"
+            }
+        },
+        "switch": {
+            "standby_backlight": {
+                "name": "Standby backlight"
+            },
+            "sound": {
+                "name": "Sound"
+            },
+            "ionization": {
+                "name": "Ionization"
+            },
+            "power": {
+                "name": "Power"
+            }
+        },
+        "fan": {
+            "fan": {
+                "name": "Fan"
+            }
+        },
+        "light": {
+            "nightlight": {
+                "name": "Night light"
+            }
+        },
+        "water_heater": {
+            "kettle": {
+                "name": "Kettle",
+                "state": {
+                    "boil": "Boil",
+                    "keep_warm": "Keep warm",
+                    "off": "Off"
+                }
+            },
+            "cooker": {
+                "name": "Cooker",
+                "state": {
+                    "rice": "Rice",
+                    "slow_cooking": "Slow cooking",
+                    "pilaf": "Pilaf",
+                    "frying_vegetables": "Frying vegetables",
+                    "frying_fish": "Frying fish",
+                    "frying_meat": "Frying meat",
+                    "stewing_vegetables": "Stewing vegetables",
+                    "stewing_fish": "Stewing fish",
+                    "stewing_meat": "Stewing meat",
+                    "pasta": "Pasta",
+                    "milk_porridge": "Milk porridge",
+                    "soup": "Soup",
+                    "yogurt": "Yogurt",
+                    "baking": "Baking",
+                    "steam_vegetables": "Steaming vegetables",
+                    "steam_fish": "Steaming fish",
+                    "steam_meat": "Steaming meat",
+                    "hot": "Hot",
+                    "manual": "Manual",
+                    "off": "Off"
+                }
+            }
+        }
+    }
+}

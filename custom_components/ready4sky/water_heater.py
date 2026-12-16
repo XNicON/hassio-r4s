@@ -31,17 +31,17 @@ async def async_setup_entry(
 
         platform = entity_platform.current_platform.get()
         platform.async_register_entity_service(
-            "set_timer",
-            {
+            name="set_timer",
+            schema={
                 vol.Required("hours"): vol.All(vol.Coerce(int), vol.Range(min=0, max=23)),
                 vol.Required("minutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=59))
             },
-            "async_set_timer"
+            func="async_set_timer"
         )
 
         platform.async_register_entity_service(
-            "set_manual_program",
-            {
+            name="set_manual_program",
+            schema={
                 vol.Required("prog"): vol.All(vol.Coerce(int), vol.Range(min=0, max=12)),
                 vol.Required("subprog"): vol.All(vol.Coerce(int), vol.Range(min=0, max=3)),
                 vol.Required("temp"): vol.All(vol.Coerce(int), vol.Range(min=30, max=180)),
@@ -51,5 +51,5 @@ async def async_setup_entry(
                 vol.Required("dminutes"): vol.All(vol.Coerce(int), vol.Range(min=0, max=59)),
                 vol.Required("heat"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1))
             },
-            "async_set_manual_program"
+            func="async_set_manual_program"
         )

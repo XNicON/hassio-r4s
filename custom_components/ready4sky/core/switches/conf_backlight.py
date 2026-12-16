@@ -4,6 +4,8 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from ..entity import Ready4SkyCoordinatorEntity
+from ..state_model import ObservationSource
+from ..scheduler import OperationPriority
 
 
 class Ready4SkyBacklightSwitch(Ready4SkyCoordinatorEntity, RestoreEntity, SwitchEntity):
@@ -11,10 +13,10 @@ class Ready4SkyBacklightSwitch(Ready4SkyCoordinatorEntity, RestoreEntity, Switch
         super().__init__(coordinator)
         self.entity_description = SwitchEntityDescription(
             key="conf_use_backlight",
-            name=f"{self._device._name} Standby backlight",
+            translation_key="standby_backlight",
             icon="mdi:lightbulb-night",
             device_class=SwitchDeviceClass.SWITCH,
-            entity_category=EntityCategory.CONFIG,
+            entity_category=EntityCategory.CONFIG
         )
         self._attr_unique_id = self._build_unique_id("switch", self.entity_description.key)
 
@@ -23,18 +25,29 @@ class Ready4SkyBacklightSwitch(Ready4SkyCoordinatorEntity, RestoreEntity, Switch
         return self.coordinator.data.get("use_backlight")
 
     async def async_added_to_hass(self):
-        """Restore the last known setting without changing the device."""
+        """
+        Restore the preference or initialize it as disabled without a BLE write
+        """
         await super().async_added_to_hass()
         state = await self.async_get_last_state()
-        if state is not None and state.state in (STATE_ON, STATE_OFF):
-            value = state.state == STATE_ON
-            self._device._use_backlight = value
-            self._optimistic_update(use_backlight=value)
+        restored = state is not None and state.state in (STATE_ON, STATE_OFF)
+        self._device.remember_backlight_setting(
+            enabled=restored and state.state == STATE_ON,
+            source=ObservationSource.RESTORED if restored else ObservationSource.LOCAL
+        )
 
     async def async_turn_on(self, **kwargs):
-        self._optimistic_update(use_backlight=True)
-        await self._device.setUseBacklight(True)
+        await self._optimistic_action(
+            operation_key="standby_backlight",
+            action=lambda: self._device.setUseBacklight(on=True),
+            changes={"use_backlight": True},
+            priority=OperationPriority.NORMAL
+        )
 
     async def async_turn_off(self, **kwargs):
-        self._optimistic_update(use_backlight=False)
-        await self._device.setUseBacklight(False)
+        await self._optimistic_action(
+            operation_key="standby_backlight",
+            action=lambda: self._device.setUseBacklight(on=False),
+            changes={"use_backlight": False},
+            priority=OperationPriority.NORMAL
+        )

@@ -24,7 +24,7 @@ async def async_setup_entry(
 ) -> None:
     runtime_data: Ready4SkyRuntimeData = config_entry.runtime_data
     coordinator = runtime_data.coordinator
-    if coordinator.device._type == 3:
+    if coordinator.device.capabilities.air_cleaner:
         async_add_entities([Ready4SkyFan(coordinator)])
 
 
@@ -34,7 +34,6 @@ class Ready4SkyFan(Ready4SkyCoordinatorEntity, FanEntity):
         self.entity_description = FanEntityDescription(
             key="fan_on",
             translation_key="fan",
-            icon="mdi:fan"
         )
         self._attr_unique_id = self._build_unique_id(
             "fan",

@@ -14,7 +14,6 @@ class Ready4SkyBacklightSwitch(Ready4SkyCoordinatorEntity, RestoreEntity, Switch
         self.entity_description = SwitchEntityDescription(
             key="conf_use_backlight",
             translation_key="standby_backlight",
-            icon="mdi:lightbulb-night",
             device_class=SwitchDeviceClass.SWITCH,
             entity_category=EntityCategory.CONFIG
         )

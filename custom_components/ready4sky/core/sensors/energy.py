@@ -10,7 +10,6 @@ class Ready4SkyEnergySensor(Ready4SkyCoordinatorEntity, SensorEntity):
         self.entity_description = SensorEntityDescription(
             key="energy",
             translation_key="energy",
-            icon="mdi:lightning-bolt",
             device_class=SensorDeviceClass.ENERGY,
             state_class=SensorStateClass.TOTAL_INCREASING,
             native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,

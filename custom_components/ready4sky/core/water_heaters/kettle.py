@@ -8,12 +8,13 @@ from homeassistant.components.water_heater import (
 )
 from homeassistant.const import PRECISION_WHOLE, STATE_OFF, UnitOfTemperature
 
-from ..const import CONF_MAX_TEMP, CONF_MIN_TEMP, MODE_BOIL, MODE_KEEP_WARM, STATUS_OFF, STATUS_ON
+from ..const import CONF_MAX_TEMP, CONF_MIN_TEMP, MODE_BOIL, MODE_BOIL_AND_WARM, MODE_KEEP_WARM, STATUS_OFF, STATUS_ON
 from ..entity import Ready4SkyCoordinatorEntity
 from ..scheduler import OperationPriority
 
 STATE_BOIL = 'boil'
 STATE_KEEP_WARM = 'keep_warm'
+STATE_BOIL_AND_WARM = 'boil_and_warm'
 
 
 class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
@@ -22,7 +23,6 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
         self.entity_description = WaterHeaterEntityDescription(
             key="kettle",
             translation_key="kettle",
-            icon="mdi:kettle"
         )
 
         self._attr_unique_id = self._build_unique_id("water_heater", self.entity_description.key)
@@ -31,7 +31,7 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
         self._attr_min_temp = CONF_MIN_TEMP
         self._attr_max_temp = CONF_MAX_TEMP
         self._attr_target_temperature_step = 5
-        self._attr_operation_list = [STATE_OFF, STATE_BOIL, STATE_KEEP_WARM]
+        self._attr_operation_list = [STATE_OFF, STATE_BOIL, STATE_KEEP_WARM, STATE_BOIL_AND_WARM]
         self._attr_supported_features = (
             WaterHeaterEntityFeature.TARGET_TEMPERATURE
             | WaterHeaterEntityFeature.OPERATION_MODE
@@ -44,7 +44,7 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
 
     @property
     def native_target_temperature(self):
-        if self.current_operation != STATE_KEEP_WARM:
+        if self.current_operation not in (STATE_KEEP_WARM, STATE_BOIL_AND_WARM):
             selected = self.coordinator.data.get("selected_target_temperature")
             if selected is not None:
                 return selected
@@ -56,6 +56,8 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
             mode = self.coordinator.data.get("mode")
             if mode == MODE_BOIL:
                 return STATE_BOIL
+            if mode == MODE_BOIL_AND_WARM:
+                return STATE_BOIL_AND_WARM
             if mode == MODE_KEEP_WARM:
                 return STATE_KEEP_WARM
         return STATE_OFF
@@ -75,17 +77,18 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
                 changes={"status": STATUS_ON, "mode": MODE_BOIL},
                 replaces=frozenset({"temperature"})
             )
-        elif operation_mode == STATE_KEEP_WARM:
+        elif operation_mode in (STATE_KEEP_WARM, STATE_BOIL_AND_WARM):
+            mode = MODE_BOIL_AND_WARM if operation_mode == STATE_BOIL_AND_WARM else MODE_KEEP_WARM
             target_temperature = self.native_target_temperature
             await self._optimistic_action(
                 operation_key="control",
                 action=lambda: self._device.modeOn(
-                    mode=MODE_KEEP_WARM,
+                    mode=mode,
                     temp=target_temperature
                 ),
                 changes={
                     "status": STATUS_ON,
-                    "mode": MODE_KEEP_WARM,
+                    "mode": mode,
                     "target_temperature": target_temperature
                 },
                 replaces=frozenset({"temperature"})
@@ -97,16 +100,17 @@ class Ready4SkyKettle(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
             return
         new_target_temperature = int(temperature)
         self._device.select_target_temperature(temperature=new_target_temperature)
-        if self.current_operation == STATE_KEEP_WARM:
+        if self.current_operation in (STATE_KEEP_WARM, STATE_BOIL_AND_WARM):
+            mode = MODE_BOIL_AND_WARM if self.current_operation == STATE_BOIL_AND_WARM else MODE_KEEP_WARM
             await self._optimistic_action(
                 operation_key="control",
                 action=lambda: self._device.modeOn(
-                    mode=MODE_KEEP_WARM,
+                    mode=mode,
                     temp=new_target_temperature
                 ),
                 changes={
                     "status": STATUS_ON,
-                    "mode": MODE_KEEP_WARM,
+                    "mode": mode,
                     "target_temperature": new_target_temperature
                 },
                 replaces=frozenset({"temperature"})

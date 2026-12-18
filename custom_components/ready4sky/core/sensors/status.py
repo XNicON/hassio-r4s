@@ -5,6 +5,7 @@ from ..const import (
     COOKER_STATUS_KEEP_WARM,
     COOKER_STATUS_PROGRAM,
     MODE_BOIL,
+    MODE_BOIL_AND_WARM,
     MODE_KEEP_WARM,
     MODE_LIGHT,
     STATUS_ON,
@@ -23,6 +24,7 @@ class Ready4SkySensor(Ready4SkyCoordinatorEntity, SensorEntity):
                 "off",
                 "on",
                 "boil",
+                "boil_and_warm",
                 "keep_warm",
                 "light",
                 "program",
@@ -54,6 +56,8 @@ class Ready4SkySensor(Ready4SkyCoordinatorEntity, SensorEntity):
                 return 'on'
             if mode == MODE_BOIL:
                 return 'boil'
+            if mode == MODE_BOIL_AND_WARM:
+                return "boil_and_warm"
             if mode == MODE_KEEP_WARM:
                 return 'keep_warm'
             if mode == MODE_LIGHT:
@@ -61,6 +65,3 @@ class Ready4SkySensor(Ready4SkyCoordinatorEntity, SensorEntity):
 
         return 'off'
 
-    @property
-    def icon(self):
-        return 'mdi:toggle-switch' if self.native_value != 'off' else 'mdi:toggle-switch-off'

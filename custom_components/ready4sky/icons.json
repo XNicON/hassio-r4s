@@ -1,0 +1,117 @@
+{
+  "entity": {
+    "fan": {
+      "fan": {
+        "default": "mdi:fan"
+      }
+    },
+    "light": {
+      "nightlight": {
+        "default": "mdi:floor-lamp"
+      }
+    },
+    "sensor": {
+      "energy": {
+        "default": "mdi:lightning-bolt"
+      },
+      "program_duration": {
+        "default": "mdi:timer-cog-outline"
+      },
+      "timer": {
+        "default": "mdi:timer-outline"
+      },
+      "starts": {
+        "default": "mdi:counter"
+      },
+      "status": {
+        "default": "mdi:toggle-switch-off",
+        "state": {
+          "on": "mdi:toggle-switch",
+          "boil": "mdi:kettle-steam",
+          "keep_warm": "mdi:thermometer",
+          "light": "mdi:lightbulb-on",
+          "program": "mdi:playlist-play",
+          "delayed_start": "mdi:timer-play",
+          "boil_and_warm": "mdi:kettle-steam"
+        }
+      },
+      "heater_runtime": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "switch": {
+      "standby_backlight": {
+        "default": "mdi:lightbulb-night"
+      },
+      "sound": {
+        "default": "mdi:volume-high"
+      },
+      "ionization": {
+        "default": "mdi:flash"
+      },
+      "power": {
+        "default": "mdi:power"
+      },
+      "button_lock": {
+        "default": "mdi:lock",
+        "state": {
+          "off": "mdi:lock-open"
+        }
+      }
+    },
+    "water_heater": {
+      "kettle": {
+        "default": "mdi:kettle",
+        "state_attributes": {
+          "operation_mode": {
+            "state": {
+              "off": "mdi:kettle-off",
+              "boil": "mdi:kettle-steam",
+              "keep_warm": "mdi:thermometer",
+              "boil_and_warm": "mdi:kettle-steam"
+            }
+          }
+        },
+        "state": {
+          "off": "mdi:kettle-off",
+          "boil": "mdi:kettle-steam",
+          "keep_warm": "mdi:thermometer",
+          "boil_and_warm": "mdi:kettle-steam"
+        }
+      },
+      "cooker": {
+        "default": "mdi:chef-hat",
+        "state_attributes": {
+          "operation_mode": {
+            "state": {
+              "off": "mdi:power-off",
+              "rice": "mdi:rice",
+              "slow_cooking": "mdi:pot-steam",
+              "pilaf": "mdi:pot-steam",
+              "frying_vegetables": "mdi:food-fork-drink",
+              "frying_fish": "mdi:fish",
+              "frying_meat": "mdi:food-steak",
+              "stewing_vegetables": "mdi:pot-steam",
+              "stewing_fish": "mdi:fish",
+              "stewing_meat": "mdi:food-steak",
+              "pasta": "mdi:pot-steam",
+              "milk_porridge": "mdi:bowl-mix",
+              "soup": "mdi:pot-steam",
+              "yogurt": "mdi:cup",
+              "baking": "mdi:cake-variant",
+              "steam_vegetables": "mdi:food-apple",
+              "steam_fish": "mdi:fish",
+              "steam_meat": "mdi:food-steak",
+              "hot": "mdi:pot-steam"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "boiling_adjustment": {
+        "default": "mdi:timer-cog-outline"
+      }
+    }
+  }
+}

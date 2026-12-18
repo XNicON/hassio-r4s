@@ -11,7 +11,6 @@ class Ready4SkyConfSwitchSound(Ready4SkyCoordinatorEntity, SwitchEntity):
         self.entity_description = SwitchEntityDescription(
             key="conf_sound_on",
             translation_key="sound",
-            icon="mdi:volume-high",
             device_class=SwitchDeviceClass.SWITCH,
             entity_category=EntityCategory.CONFIG
         )

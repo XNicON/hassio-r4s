@@ -7,11 +7,14 @@ from collections import deque
 import time
 from contextlib import asynccontextmanager
 from enum import Enum
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from typing import Callable
 
 from bleak import BleakError
 
 from .ble_client import BLEReady4SkyClient, BusyConnectionError
+from .capabilities import DEVICE_CAPABILITIES, UNKNOWN_CAPABILITIES, DeviceCapabilities
 from .tracing import OPERATION_ID, get_logger, next_operation_id
 from .protocol.errors import (
     CommandError,
@@ -27,6 +30,7 @@ from .const import (
     CONF_MAX_TEMP,
     CONF_MIN_TEMP,
     MODE_BOIL,
+    MODE_BOIL_AND_WARM,
     MODE_KEEP_WARM,
     MODE_LIGHT,
     STATUS_OFF,
@@ -115,6 +119,7 @@ class Ready4SkyDevice:
         self._last_response_command: str | None = None
         self._last_status_ts = 0.0
         self._background_read_times: dict[str, float] = {}
+        self._clock_sync_required = True
         self._status_intervals: deque[float] = deque(maxlen=128)
         self._poll_skip_total = 0
         self._poll_outcome = "not_started"
@@ -131,6 +136,8 @@ class Ready4SkyDevice:
 
     def export_state(self) -> dict:
         return {
+            "button_lock": self.state_model.observed("button_lock").value if self.state_model.observed("button_lock") else None,
+            "boiling_adjustment": self.state_model.observed("boiling_adjustment").value if self.state_model.observed("boiling_adjustment") else None,
             "type": self._type,
             "name": self._name,
             "mac": self._mac,
@@ -142,6 +149,16 @@ class Ready4SkyDevice:
                 else None
             ),
             "current_temperature": self._temp if self._available else None,
+            "heater_runtime_seconds": (
+                runtime.value
+                if (runtime := self.state_model.observed("heater_runtime_seconds")) is not None
+                else None
+            ),
+            "relay_cycles": (
+                cycles.value
+                if (cycles := self.state_model.observed("relay_cycles")) is not None
+                else None
+            ),
             "energy_wh": self._Watts,
             "times_started": self._times,
             "firmware_version": self._firmware_ver,
@@ -600,20 +617,48 @@ class Ready4SkyDevice:
     async def sendOff(self, conn):
         return await self._send_request_and_wait(conn, Ready4SkyCommand.STOP_CURRENT_MODE, timeout=1.0, require_success=True)
 
+    @property
+    def capabilities(self) -> DeviceCapabilities:
+        """
+        Resolve capabilities from the current identity without a stale cache
+        """
+        return DEVICE_CAPABILITIES.get(self._type, UNKNOWN_CAPABILITIES)
+
+    @property
+    def supports_clock_sync(self) -> bool:
+        """
+        Match clock support to the command sets implemented by this integration
+        """
+        return self.capabilities.clock
+
+    def require_clock_sync(self) -> None:
+        """
+        Invalidate the clock after HA detects the appliance returning
+        """
+        self._clock_sync_required = True
+
     async def sendSyncDateTime(self, conn):
-        if self._type in [0, 3, 4, 5]:
+        if self.capabilities.known and not self.supports_clock_sync:
             return ProtocolStepOutcome.NOT_REQUIRED
 
-        if self._type in [1, 2]:
-            now = self.decToHex(int(time.time()))
-            offset = self.decToHex(time.timezone * -1)
+        if self.supports_clock_sync:
+            now = int(time.time()).to_bytes(4, byteorder="little").hex()
+            zone = ZoneInfo(self.hass.config.time_zone)
+            offset_seconds = int(datetime.now(zone).utcoffset().total_seconds())
+            offset = offset_seconds.to_bytes(
+                length=4,
+                byteorder="little",
+                signed=True
+            ).hex()
 
             await self._send_request_and_wait(
                 conn=conn,
                 cmd=Ready4SkyCommand.SET_TIME,
-                data=now + offset + '0000',
+                data=now + offset,
                 timeout=1.0
             )
+            self._clock_sync_required = False
+            self._background_read_times["clock"] = time.monotonic()
             return ProtocolStepOutcome.EXECUTED
 
         raise UnsupportedCommandError(
@@ -631,12 +676,16 @@ class Ready4SkyDevice:
             "energy": 30.0 if self.is_active else 120.0,
             "starts": 30.0 if self.is_active else 120.0
         }
-        if self._type in (1, 2):
+        if self.supports_clock_sync:
             intervals["clock"] = 600.0
-        return tuple(
+        due = tuple(
             key for key, interval in intervals.items()
             if now - self._background_read_times.get(key, 0.0) >= interval
         )
+
+        if self.supports_clock_sync and self._clock_sync_required:
+            return ("clock", *(key for key in due if key != "clock"))
+        return due
 
     async def background_read(self, kind: str) -> bool | None:
         """
@@ -717,9 +766,11 @@ class Ready4SkyDevice:
         self._record_observation(observation)
         self._status = observation["status"]
         self._mode = observation["mode"]
-        if self._type in (0, 1, 2):
+        if self.capabilities.kettle:
             self._temp = observation["current_temperature"]
             self._tgtemp = observation.get("target_temperature", self._tgtemp)
+            if "boiling_adjustment" in observation:
+                self._boiltime = self.decToHex(observation["boiling_adjustment"] + 128)
             self._conf_sound_on = observation.get("conf_sound_on", self._conf_sound_on)
         elif self._type == 3:
             self._ion = observation["ionization"]
@@ -755,7 +806,7 @@ class Ready4SkyDevice:
         )
 
     async def sendConfEnableSound(self, conn, on: bool):
-        if self._type not in [1, 2]:
+        if not self.capabilities.kettle_settings:
             raise UnsupportedCommandError(
                 f"Command 3c is unsupported for device type {self._type}"
             )
@@ -784,6 +835,49 @@ class Ready4SkyDevice:
                 _LOGGER.debug("setConfEnableSound failed for %s: %s", self._mac, ex)
 
         return False
+
+    async def set_button_lock(self, *, enabled: bool):
+        """
+        Set the physical button lock and verify its reported state
+        """
+        if not self.capabilities.kettle_settings:
+            raise UnsupportedCommandError("Button lock is unsupported")
+        async with self._user_operation():
+            async with self._conn as conn:
+                await self._send_request_and_wait(
+                    conn=conn,
+                    cmd=Ready4SkyCommand.SET_LOCK_BUTTONS,
+                    data=self.decToHex(int(enabled)),
+                    require_response=True
+                )
+                return await self._read_control_status(
+                    conn=conn,
+                    expected={"button_lock": enabled}
+                )
+
+    async def set_boiling_adjustment(self, *, adjustment: int):
+        """
+        Preserve the current program while changing its boiling correction
+        """
+        if not self.capabilities.kettle_settings or not -5 <= adjustment <= 5:
+            raise UnsupportedCommandError("Unsupported boiling correction")
+        async with self._user_operation():
+            async with self._conn as conn:
+                await self._read_control_status(conn=conn, expected={})
+                if self.state_model.observed("boiling_adjustment") is None:
+                    raise CommandOutcomeUnknown("06")
+                payload = self._mode + "00" + self.decToHex(self._tgtemp)
+                payload += "00000000000000000000" + self.decToHex(adjustment + 128) + "0000"
+                await self._send_request_and_wait(
+                    conn=conn,
+                    cmd=Ready4SkyCommand.SET_STATUS_MODE,
+                    data=payload,
+                    require_response=True
+                )
+                return await self._read_control_status(
+                    conn=conn,
+                    expected={"boiling_adjustment": adjustment}
+                )
 
     async def setUseBacklight(self, on: bool):
         async with self._user_operation():
@@ -814,8 +908,8 @@ class Ready4SkyDevice:
 
         if self._type == 0:
             str2b = mode + '00' + temp + '00'
-        elif self._type in [1, 2]:
-            str2b = mode + '00' + temp + '00000000000000000000800000'
+        elif self.capabilities.kettle_settings:
+            str2b = mode + '00' + temp + '00000000000000000000' + self._boiltime + '0000'
         else:
             raise UnsupportedCommandError(
                 f"Command 05 kettle payload is unsupported for device type {self._type}"
@@ -929,7 +1023,7 @@ class Ready4SkyDevice:
 
     async def sendUseBackLight(self, conn, on: bool | None = None):
         onoff = "00"
-        if self._type in [1, 2]:
+        if self.capabilities.kettle_settings:
             requested = self._use_backlight if on is None else on
             if requested:
                 onoff = "01"
@@ -958,7 +1052,7 @@ class Ready4SkyDevice:
         """
         Set 00 boil illumination or 01 nightlight colors
         """
-        if self._type in [1, 2]:
+        if self.capabilities.kettle_settings:
             scale_light = ['28', '46', '64'] if boilOrLight == "00" else ['00', '32', '64']
             bright = self.decToHex(
                 self._nightlight_brightness if brightness is None else brightness
@@ -1036,7 +1130,7 @@ class Ready4SkyDevice:
                     ):
                         if await self.sendOn(conn):
                             expected = {"status": STATUS_ON, "mode": mode}
-                            if mode == MODE_KEEP_WARM:
+                            if mode in (MODE_KEEP_WARM, MODE_BOIL_AND_WARM):
                                 expected["target_temperature"] = temp
                             return await self._read_control_status(
                                 conn=conn,
@@ -1213,6 +1307,9 @@ class Ready4SkyDevice:
             self._poll_skip_total += 1
             self._poll_outcome = "busy_operation"
             return None
+
+        if not self._available:
+            self.require_clock_sync()
 
         visible_now = self._conn._get_ble_device() is not None
         if not visible_now:

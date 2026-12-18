@@ -6,6 +6,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import Ready4SkyRuntimeData
+from .core.sensors.heater_runtime import Ready4SkyHeaterRuntimeSensor
 from .core.sensors.energy import Ready4SkyEnergySensor
 from .core.sensors.starts import Ready4SkyStartsSensor
 from .core.sensors.status import Ready4SkySensor
@@ -21,13 +22,15 @@ async def async_setup_entry(
     coordinator = runtime_data.coordinator
     kettle = coordinator.device
 
-    if kettle._type in [0, 1, 2, 3, 4, 5]:
+    if kettle.capabilities.known:
         entities = [
             Ready4SkySensor(coordinator),
             Ready4SkyEnergySensor(coordinator),
             Ready4SkyStartsSensor(coordinator)
         ]
-        if kettle._type == 5:
+        if kettle.capabilities.kettle_settings:
+            entities.append(Ready4SkyHeaterRuntimeSensor(coordinator))
+        if kettle.capabilities.cooker:
             entities.extend([
                 Ready4SkyProgramDurationSensor(coordinator),
                 Ready4SkyTimerSensor(coordinator)

@@ -23,10 +23,10 @@ async def async_setup_entry(
     coordinator = runtime_data.coordinator
     kettle = coordinator.device
 
-    if kettle._type in [0, 1, 2]:
+    if kettle.capabilities.kettle:
         async_add_entities([Ready4SkyKettle(coordinator)])
 
-    elif kettle._type == 5:
+    elif kettle.capabilities.cooker:
         async_add_entities([Ready4SkyCooker(coordinator)])
 
         platform = entity_platform.current_platform.get()

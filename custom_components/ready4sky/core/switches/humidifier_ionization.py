@@ -10,7 +10,6 @@ class Ready4SkySwitchIonization(Ready4SkyCoordinatorEntity, SwitchEntity):
         self.entity_description = SwitchEntityDescription(
             key="ionization_on",
             translation_key="ionization",
-            icon="mdi:flash",
             device_class=SwitchDeviceClass.SWITCH
         )
         self._attr_unique_id = self._build_unique_id("switch", self.entity_description.key)

@@ -7,6 +7,7 @@ SUPPORTED_DOMAINS = [
     "light",
     "switch",
     "fan",
+    "number",
 ]
 
 ACTIVE_POLL_INTERVAL_SECONDS = 3
@@ -25,4 +26,5 @@ COOKER_STATUS_DELAYED_START = "05"
 
 MODE_BOIL = "00"
 MODE_KEEP_WARM = "01"
+MODE_BOIL_AND_WARM = "02"
 MODE_LIGHT = "03"

@@ -65,7 +65,8 @@
                     "program": "Program",
                     "delayed_start": "Delayed start",
                     "on": "On",
-                    "off": "Off"
+                    "off": "Off",
+                    "boil_and_warm": "Boil and keep warm"
                 }
             },
             "energy": {
@@ -79,6 +80,9 @@
             },
             "timer": {
                 "name": "Timer"
+            },
+            "heater_runtime": {
+                "name": "Total operating time"
             }
         },
         "switch": {
@@ -93,6 +97,9 @@
             },
             "power": {
                 "name": "Power"
+            },
+            "button_lock": {
+                "name": "Button lock"
             }
         },
         "fan": {
@@ -111,7 +118,8 @@
                 "state": {
                     "boil": "Boil",
                     "keep_warm": "Keep warm",
-                    "off": "Off"
+                    "off": "Off",
+                    "boil_and_warm": "Boil and keep warm"
                 }
             },
             "cooker": {
@@ -138,6 +146,11 @@
                     "manual": "Manual",
                     "off": "Off"
                 }
+            }
+        },
+        "number": {
+            "boiling_adjustment": {
+                "name": "Boiling duration"
             }
         }
     }

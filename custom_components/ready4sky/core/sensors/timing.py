@@ -10,7 +10,6 @@ class Ready4SkyProgramDurationSensor(Ready4SkyCoordinatorEntity, SensorEntity):
         self.entity_description = SensorEntityDescription(
             key="program_duration",
             translation_key="program_duration",
-            icon="mdi:timer-cog-outline",
             device_class=SensorDeviceClass.DURATION,
             state_class=SensorStateClass.MEASUREMENT,
             native_unit_of_measurement=UnitOfTime.MINUTES
@@ -34,7 +33,6 @@ class Ready4SkyTimerSensor(Ready4SkyCoordinatorEntity, SensorEntity):
         self.entity_description = SensorEntityDescription(
             key="timer",
             translation_key="timer",
-            icon="mdi:timer-outline",
             device_class=SensorDeviceClass.DURATION,
             state_class=SensorStateClass.MEASUREMENT,
             native_unit_of_measurement=UnitOfTime.MINUTES

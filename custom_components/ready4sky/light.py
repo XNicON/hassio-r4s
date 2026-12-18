@@ -27,7 +27,7 @@ async def async_setup_entry(
     coordinator = runtime_data.coordinator
     kettle = coordinator.device
 
-    if kettle._type in [1, 2]:
+    if kettle.capabilities.kettle_settings:
         async_add_entities([Ready4SkyNightlight(coordinator)])
 
 
@@ -37,7 +37,6 @@ class Ready4SkyNightlight(Ready4SkyCoordinatorEntity, LightEntity):
         self.entity_description = LightEntityDescription(
             key="nightlight_on",
             translation_key="nightlight",
-            icon="mdi:floor-lamp"
         )
         self._attr_unique_id = self._build_unique_id("light", self.entity_description.key)
         self._attr_color_mode = ColorMode.RGB

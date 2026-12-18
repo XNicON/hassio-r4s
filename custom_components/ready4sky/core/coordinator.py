@@ -77,6 +77,7 @@ class Ready4SkyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # from offline/unavailable state.
             if available and not cold_mode:
                 return
+            self.device.require_clock_sync()
             self._last_adv_refresh_ts = now
             _LOGGER.debug(
                 "BLE advertisement seen for %s, requesting immediate refresh",

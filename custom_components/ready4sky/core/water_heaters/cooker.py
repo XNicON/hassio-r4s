@@ -37,7 +37,6 @@ class Ready4SkyCooker(Ready4SkyCoordinatorEntity, WaterHeaterEntity):
         self.entity_description = WaterHeaterEntityDescription(
             key="cooker",
             translation_key="cooker",
-            icon="mdi:chef-hat"
         )
 
         self._attr_unique_id = self._build_unique_id("water_heater", self.entity_description.key)

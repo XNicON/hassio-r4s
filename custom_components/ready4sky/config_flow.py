@@ -132,6 +132,7 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._ble_devices = {
             str(info.address): str(info.name or "")
             for info in async_discovered_service_info(self.hass, connectable=False)
+            if str(info.name or "").strip()
         }
         configured = self._configured_macs()
         translations = await async_get_translations(

@@ -40,6 +40,13 @@
             "configured": "Already configured",
             "supported": "Supported",
             "unsupported": "Not supported"
+        },
+        "device_type": {
+            "kettle": "Kettle",
+            "air_cleaner": "Air cleaner",
+            "socket": "Socket",
+            "heater": "Heater",
+            "cooker": "Cooker"
         }
     },
     "entity": {

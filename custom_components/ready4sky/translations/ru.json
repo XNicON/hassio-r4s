@@ -40,6 +40,13 @@
             "configured": "Уже настроено",
             "supported": "Поддерживается",
             "unsupported": "Не поддерживается"
+        },
+        "device_type": {
+            "kettle": "Чайник",
+            "air_cleaner": "Очиститель воздуха",
+            "socket": "Розетка",
+            "heater": "Обогреватель",
+            "cooker": "Мультиварка"
         }
     },
     "entity": {

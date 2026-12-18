@@ -20,7 +20,7 @@ from .core.discovery import (
     build_device_choices,
     classify_discovered_devices
 )
-from .core.r4sconst import SUPPORTED_DEVICES
+from .core.devices import DEVICES, SUPPORTED_DEVICES
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(format_mac(discovery_info.address))
         self._abort_if_unique_id_configured()
         self._selected_address = discovery_info.address
-        self._selected_name = device_name
+        self._selected_name = DEVICES[device_name]["model"]
         self.context["title_placeholders"] = {
             "name": f"{device_name} ({discovery_info.address})"
         }
@@ -124,7 +124,7 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self.async_set_unique_id(format_mac(address), raise_on_progress=False)
                 self._abort_if_unique_id_configured()
                 self._selected_address = address
-                self._selected_name = name
+                self._selected_name = DEVICES[name]["model"]
                 self.context["title_placeholders"] = {"name": f"{name} ({address})"}
                 return await self.async_step_bluetooth_confirm()
 
@@ -161,6 +161,20 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 DiscoveryStatus.CONFIGURED: status_labels["configured"],
                 DiscoveryStatus.SUPPORTED: status_labels["supported"],
                 DiscoveryStatus.UNSUPPORTED: status_labels["unsupported"]
+            },
+            catalog=DEVICES,
+            type_labels={
+                key: translations.get(
+                    f"component.{DOMAIN}.config.device_type.{key}",
+                    key
+                )
+                for key in {
+                    "kettle",
+                    "cooker",
+                    "air_cleaner",
+                    "socket",
+                    "heater"
+                }
             }
         )
         if not choices:

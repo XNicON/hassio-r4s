@@ -66,12 +66,16 @@ def classify_discovered_devices(
 def build_device_choices(
     *,
     devices: Iterable[DiscoveredDevice],
-    status_labels: Mapping[DiscoveryStatus, str]
+    status_labels: Mapping[DiscoveryStatus, str],
+    catalog: Mapping[str, Mapping[str, object]] | None = None,
+    type_labels: Mapping[str, str] | None = None
 ) -> dict[str, str]:
     """Build stable select values with translated status labels"""
     return {
         device.address: (
-            f"{device.display_name} — {status_labels[device.status]}"
+            f"{((type_labels or {}).get(str(catalog.get(device.name, {}).get('type', '')), '') + ' ' if catalog else '')}"
+            f"{(catalog.get(device.name, {}).get('model', device.name) if catalog else device.name)} "
+            f"({device.address}) — {status_labels[device.status]}"
         )
         for device in devices
     }

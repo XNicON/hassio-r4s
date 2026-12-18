@@ -130,9 +130,9 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         await bluetooth.async_request_active_scan(self.hass)
         self._ble_devices = {
-            str(info.address): str(info.name or "")
+            str(info.address): str(info.name).strip()
             for info in async_discovered_service_info(self.hass, connectable=False)
-            if str(info.name or "").strip()
+            if info.name and str(info.name).strip().casefold() != str(info.address).casefold()
         }
         configured = self._configured_macs()
         translations = await async_get_translations(

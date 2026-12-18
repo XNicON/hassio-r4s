@@ -20,7 +20,7 @@ from .core.discovery import (
     build_device_choices,
     classify_discovered_devices
 )
-from .core.devices import DEVICES, SUPPORTED_DEVICES
+from .core.devices import DEVICES, SUPPORTED_DEVICES, format_device_label
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,9 +58,24 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(format_mac(discovery_info.address))
         self._abort_if_unique_id_configured()
         self._selected_address = discovery_info.address
-        self._selected_name = DEVICES[device_name]["model"]
+        device = DEVICES[device_name]
+        self._selected_name = device["model"]
+        translations = await async_get_translations(
+            hass=self.hass,
+            language=self.hass.config.language,
+            category="config",
+            integrations={DOMAIN}
+        )
+        device_type = translations.get(
+            f"component.{DOMAIN}.config.device_type.{device['type']}",
+            device["type"].capitalize()
+        )
         self.context["title_placeholders"] = {
-            "name": f"{device_name} ({discovery_info.address})"
+            "name": format_device_label(
+                device=device,
+                address=discovery_info.address,
+                type_label=device_type
+            )
         }
         return await self.async_step_bluetooth_confirm()
 
@@ -189,8 +204,29 @@ class Ready4SkyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Create a device entry with its Bluetooth address as unique ID."""
         await self.async_set_unique_id(format_mac(address))
         self._abort_if_unique_id_configured()
+        device = next(
+            (item for item in DEVICES.values() if item["model"] == name),
+            None
+        )
+        type_label = ""
+        if device is not None:
+            translations = await async_get_translations(
+                hass=self.hass,
+                language=self.hass.config.language,
+                category="config",
+                integrations={DOMAIN}
+            )
+            type_label = translations.get(
+                f"component.{DOMAIN}.config.device_type.{device['type']}",
+                device["type"].capitalize()
+            )
+        title = format_device_label(
+            device=device or {"model": name},
+            address=format_mac(address),
+            type_label=type_label
+        )
         return self.async_create_entry(
-            title=f"{name} ({format_mac(address)})",
+            title=title,
             data={
                 CONF_MAC: format_mac(address),
                 CONF_PASSWORD: self._pairing_key,

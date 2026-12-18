@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from enum import Enum
 from collections.abc import Callable, Iterable, Mapping
 
+from .devices import format_device_label
+
 
 class DiscoveryStatus(Enum):
     """Classify a Bluetooth device for the setup UI"""
@@ -73,9 +75,10 @@ def build_device_choices(
     """Build stable select values with translated status labels"""
     return {
         device.address: (
-            f"{((type_labels or {}).get(str(catalog.get(device.name, {}).get('type', '')), '') + ' ' if catalog else '')}"
-            f"{(catalog.get(device.name, {}).get('model', device.name) if catalog else device.name)} "
-            f"({device.address}) — {status_labels[device.status]}"
+            f"{format_device_label(device=catalog[device.name], address=device.address, type_label=(type_labels or {}).get(str(catalog[device.name].get('type', '')), ''))}"
+            f" — {status_labels[device.status]}"
+            if catalog and device.name in catalog
+            else f"{device.display_name} — {status_labels[device.status]}"
         )
         for device in devices
     }

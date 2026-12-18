@@ -306,7 +306,6 @@ class Ready4SkyDevice:
     async def setNameAndType(self):
         await self._conn.resolveIdentity()
         self._type = self._conn._type
-        self._name = self._conn._name
         self._available = self._conn._available
         self._push_state_update()
 
@@ -562,7 +561,6 @@ class Ready4SkyDevice:
 
     async def sendAuth(self, conn):
         self._type = conn._type
-        self._name = conn._name
 
         self._auth = False
         if not await self._send_request_and_wait(

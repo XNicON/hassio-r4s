@@ -15,6 +15,16 @@ def _device(
     }
 
 
+def format_device_label(
+    *,
+    device: dict[str, str],
+    address: str,
+    type_label: str
+) -> str:
+    """Format a localized device label for setup and discovery screens."""
+    return f"{type_label} {device['model']} ({address})"
+
+
 DEVICES: dict[str, dict[str, str]] = {
     "RFS-KKL002": _device(brand="REDMOND", model="RK-G212S", device_type="kettle", setcmd="kettleType1"),
     "RFS-KKL003": _device(brand="REDMOND", model="RK-G214S", device_type="kettle", setcmd="kettleType1"),

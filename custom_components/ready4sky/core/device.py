@@ -329,6 +329,7 @@ class Ready4SkyDevice:
             Ready4SkyCommand.SET_COLOR,
             Ready4SkyCommand.SET_BACKLIGHT_MODE,
             Ready4SkyCommand.SET_SOUND,
+            Ready4SkyCommand.SET_LOCK_BUTTONS,
             Ready4SkyCommand.SET_TIME,
             Ready4SkyCommand.APPLY_FAN_SPEED
         ):
@@ -350,6 +351,7 @@ class Ready4SkyDevice:
                 Ready4SkyCommand.SET_COLOR: 5,
                 Ready4SkyCommand.SET_BACKLIGHT_MODE: 5,
                 Ready4SkyCommand.SET_SOUND: 5,
+                Ready4SkyCommand.SET_LOCK_BUTTONS: 5,
                 Ready4SkyCommand.SET_TIME: 5,
                 Ready4SkyCommand.APPLY_FAN_SPEED: 5,
                 Ready4SkyCommand.GET_STATISTICS_WATT: 13,
@@ -846,9 +848,11 @@ class Ready4SkyDevice:
                     conn=conn,
                     cmd=Ready4SkyCommand.SET_LOCK_BUTTONS,
                     data=self.decToHex(int(enabled)),
-                    require_response=True
+                    timeout=1.5,
+                    require_response=True,
+                    require_success=True
                 )
-                return await self._read_control_status(
+                await self._read_control_status(
                     conn=conn,
                     expected={"button_lock": enabled}
                 )
@@ -857,25 +861,40 @@ class Ready4SkyDevice:
         """
         Preserve the current program while changing its boiling correction
         """
+        adjustment = int(adjustment)
         if not self.capabilities.kettle_settings or not -5 <= adjustment <= 5:
             raise UnsupportedCommandError("Unsupported boiling correction")
         async with self._user_operation():
             async with self._conn as conn:
-                await self._read_control_status(conn=conn, expected={})
+                # Refresh mode/target bytes for the payload with a plain status
+                # read; an empty expected mapping is rejected by the exchange.
+                await self._send_request_and_wait(
+                    conn=conn,
+                    cmd=Ready4SkyCommand.GET_STATUS_MODE,
+                    timeout=1.0,
+                    require_response=True
+                )
                 if self.state_model.observed("boiling_adjustment") is None:
-                    raise CommandOutcomeUnknown("06")
+                    raise UnsupportedCommandError(
+                        "Устройство не поддерживает изменение длительности кипения"
+                    )
                 payload = self._mode + "00" + self.decToHex(self._tgtemp)
                 payload += "00000000000000000000" + self.decToHex(adjustment + 128) + "0000"
                 await self._send_request_and_wait(
                     conn=conn,
                     cmd=Ready4SkyCommand.SET_STATUS_MODE,
                     data=payload,
-                    require_response=True
+                    timeout=1.5,
+                    require_response=True,
+                    require_success=True
                 )
-                return await self._read_control_status(
-                    conn=conn,
-                    expected={"boiling_adjustment": adjustment}
-                )
+                try:
+                    await self._read_control_status(
+                        conn=conn,
+                        expected={"boiling_adjustment": adjustment}
+                    )
+                except CommandOutcomeUnknown as error:
+                    raise CommandOutcomeUnknown("boiling_adjustment") from error
 
     async def setUseBacklight(self, on: bool):
         async with self._user_operation():

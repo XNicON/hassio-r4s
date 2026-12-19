@@ -23,7 +23,10 @@ def parse_status(*, device_type: int, frame: list[str]) -> dict[str, Any]:
         if frame[5] != "00":
             result["target_temperature"] = int(frame[5], 16)
         if device_type in (1, 2) and len(frame) >= 20:
-            result["button_lock"] = frame[6] == "01"
+            # Panel lock lives in payload[7] (frame[10]): the app's parental
+            # control field for G2xxS and the same slot plug/heat report their
+            # lock in. Frame[6] is the lamp color interval, not the lock.
+            result["button_lock"] = frame[10] == "01"
             result["boiling_adjustment"] = int(frame[16], 16) - 128
         if device_type in (1, 2):
             result["conf_sound_on"] = int(frame[7], 16) == 1

@@ -1,69 +1,84 @@
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/custom-components/hacs)
+# Ready4Sky (Redmond) для Home Assistant
 
-# Redmond SkyKettle, SkyCooker and SkyHeat series integration
+Подключение по Bluetooth чайников, мультиварок, розеток, обогревателей и очистителей воздуха REDMOND.
 
-Allows you to connect Redmond Kettle, Cooker, Socket and Heat to your Home Assistant.
+## Требования
 
-###### _Full list of supported devices see in: [r4sconst.py](https://github.com/XNicON/hassio-r4s/blob/master/custom_components/ready4sky/core/r4sconst.py)_
+- Home Assistant 2026.01 с включёнными компонентами Bluetooth
 
----
+## Установка
 
-## Requirements
-- [Home Assistant](https://www.home-assistant.io) **2022.8+**
-- [Bluetooth Component](https://www.home-assistant.io/components/bluetooth)
+### Через Marketplace (Home Assistant 2026.11 и новее)
 
-## Configuration
-1) Enable and setting Home Assistant Bluetooth integration
-2) Enable and Setting current integration
+[![Открыть репозиторий в Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=XNicON&repository=hassio-r4s&category=integration)
 
-![Screenshot](images/configuration.jpg)
-![Screenshot](images/02.jpg)
+Нажмите кнопку, подключите GitHub в Marketplace и выберите «Установить».
 
-**Configuration variables:**  
+Home Assistant 2026.10 и старше: добавьте `XNicON/hassio-r4s` как custom repository в HACS и установите оттуда.
 
-| key                           | description                                                                                                                                                                                                                                                                                                                                                                                             |
-|:------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **mac (Required)**            | Select support device (Выберите поддерживаемое устройство)                                                                                                                                                                                                                                                                                                                                              |
-| **password (Required)**       | the password to your device pairing, HEX formt 8 byte (пароль для подключения к устройству, должен быть в HEX формате, длиной 8 байт, генерируется автоматически рандомный)                                                                                                                                                                                                                             |
+### Вручную
 
-Период опроса выбирается интеграцией автоматически: 3 секунды при работе, 60 секунд в покое, 120 секунд при недоступности. Получение уведомлений и пользовательские команды работают независимо от этих периодов; фактический опрос может задерживаться занятой очередью BLE
+1. Скопируйте папку `custom_components/ready4sky` в `<директория конфигурации>/custom_components/` на сервере Home Assistant.
+2. Перезапустите Home Assistant.
 
-После указания параметров, нажмите подтвердить. Переведите устройство в режим "спаривание" и нажмите подтвердить, в следующем окне, должен произойти коннект.
+## Настройка
 
-## Installation instructions
+1. Настройте компонент Bluetooth.
+2. Настройки → Интеграции → «+» → Ready4Sky.
+3. Выберите устройство в списке (поддерживаемые помечены «Поддерживается») и подтвердите.
+4. Переведите устройство в режим спаривания и подтвердите снова. Для чайника — удерживайте кнопку, пока светодиоды не начнут быстро мигать.
 
-En: After installation, go to the settings > integrations > plus > ready4sky.
-Fill all the fields. No more need to reboot. You must see new inactive water heater, sensor and light elements. Hold down the button on the kettle until the LEDs flash rapidly.
+Пароль сопряжения генерируется автоматически, вводить его не нужно. Поддерживаемые устройства также обнаруживаются автоматически — достаточно подтвердить добавление в уведомлении.
 
-Ru: После установки, в пользовательском интерфейсе зайдите на старицу настроек, затем в Интеграции. Там нажмите на кнопку со знаком "+" и выберите интеграцию Redmond.
-Заполните все поля. Вы должны увидеть новые неактивные элементы water heater, sensor и light.
-Удерживайте кнопку на чайнике до тех пор, пока светодиоды не начнут часто мигать.
+## Поддерживаемые модели
 
-### Google Home / Alexa / HomeKit / Yandex integration
+### Чайники 1 поколение
 
-create switch, simple add in ``configuration.yaml``, replace text from "< >"
-```
-switch:
-  - platform: template
-    switches:
-      switch_kettle_<anyname>:
-        friendly_name: "Kettle"
-        value_template: "{{ states('sensor.<name sensor from HA>_status') != 'off' }}"
-        turn_on:
-          service: water_heater.turn_on
-          target:
-            entity_id: water_heater.<name sensor from HA>_kettle
-        turn_off:
-          service: water_heater.turn_off
-          target:
-            entity_id: water_heater.<name sensor from HA>_kettle
-```
+RK-M136S, RK-M139S, RK-M170S, RK-M170S-A, RK-M171S, RK-M173S
 
-**Debug log enable**
+- `water_heater` «Чайник»: вкл/выкл, режимы «Вскипятить», «Подогрев», «Вскипятить и подогревать», целевая температура 35–90 °C (шаг 5), текущая температура
+- `sensor`: «Статус», «Энергия» (энергомониторинг), «Количество запусков»
 
-add in `configuration.yaml`
+### Чайники 2 поколение
 
-```
+RK-G200S, RK-G200S-A, RK-G200S-E, RK-G201S, RK-G202S, RK-G203S, RK-G204S, RK-G210S, RK-G211S, RK-G212S (RFS-KKL002), RK-G213S (RFS-KKL004), RK-G214S (RFS-KKL003), RK-G233S, RK-G240S, RK-M215S, RK-M216S, RK-M216S-E
+
+- `water_heater` «Чайник»: вкл/выкл, режимы «Вскипятить», «Подогрев», «Вскипятить и подогревать», целевая температура 35–90 °C (шаг 5), текущая температура
+- `switch`: «Звук клавиш вкл/выкл», «Блокировка кнопок», «Подсветка в ожидании»
+- `light` «Ночник»: RGB, яркость
+- `number` «Длительность кипения»: −5…+5
+- `sensor`: «Статус», «Энергия» (энергомониторинг), «Количество запусков», «Общее время работы»
+
+### Мультиварки
+
+RMC-M225S (RFS-KMC002), RMC-M223S, RMC-M40S, RMC-M800S, RMC-M92S, RMC-M92S-E
+
+- `water_heater` «Мультиварка»: 18 программ (Рис, Плов, Суп, Томление, Выпечка, Разогрев и др.) и «Выключено», целевая температура 30–180 °C (шаг 5), текущая температура
+- `sensor`: «Статус», «Энергия» (энергомониторинг), «Количество запусков», «Длительность программы», «Таймер»
+- сервисы: `water_heater.set_timer`, `water_heater.set_manual_program`
+
+### Розетки и обогреватели
+
+RSP-100S, RSP-103S, RSP-303S (RFS-HPL001), RCH-7001S
+
+- `switch` «Питание вкл/выкл»
+- `sensor`: «Статус», «Энергия» (энергомониторинг), «Количество запусков»
+
+### Очистители воздуха
+
+RAC-3706S
+
+- `fan` «Вентилятор»: 6 скоростей
+- `switch` «Ионизация»
+- `sensor`: «Статус», «Энергия» (энергомониторинг), «Количество запусков»
+
+«Энергия» — накопленное потребление в Вт·ч, подходит для раздела «Энергия» (энергомониторинг) Home Assistant; значения заполняются, когда устройство отдаёт статистику.
+
+## Debug-лог
+
+Добавьте в `configuration.yaml`:
+
+```yaml
 logger:
   default: critical
   logs:
@@ -71,7 +86,7 @@ logger:
     bleak.backends.bluezdbus.client: debug
 ```
 
-**Screenshots**
+**Скриншоты**
 
 ![Screenshot1](images/01.jpg)
 ![Screenshot1](images/03.jpg)
